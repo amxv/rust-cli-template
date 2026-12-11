@@ -31,7 +31,7 @@ jobs:
       - name: Install Node for Vercel CLI
         uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '26'
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
