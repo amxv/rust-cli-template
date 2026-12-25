@@ -160,7 +160,7 @@ just bootstrap \
   --rust-version 1.98.0
 ~~~
 
-This generates **apps/menubar/** containing a Swift/AppKit starter, Info.plist, and an ad-hoc signing build script. Its minimal menu includes **Check for Updates**, **Automatic Updates (Daily)**, **Launch Menu Bar at Login**, **Open Documentation**, and **Quit**. Menu actions call the Rust CLI, so both share update preferences and scheduler behavior.
+This generates **apps/menubar/** containing a Swift/AppKit starter, Info.plist, and an ad-hoc signing build script. Its minimal menu includes **Check for Updates**, **Automatic Updates (Daily)**, **Launch Menu Bar at Login**, **Open Documentation**, and **Quit**. Menu actions call the Rust CLI, so both share update preferences and scheduler behavior. Scripts can set the login preference with **`<App>.app/Contents/MacOS/<cli>-menubar --launch-at-login on|off|status`**.
 
 The direct release config also enables a **cargo-dist post-announce job** defined in .github/workflows/publish-menubar.yml. It builds and signs Apple Silicon and Intel Swift apps, bundles each with a matching Rust CLI in a checksummed macOS tarball, and attaches those artifacts to the existing GitHub Release. The generated main release workflow remains managed by **dist generate**.
 

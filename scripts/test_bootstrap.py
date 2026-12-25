@@ -202,6 +202,11 @@ class BootstrapTests(unittest.TestCase):
             "companion CLI are ready",
             run(self.repo, str(app / "Contents/MacOS/spark-menubar"), "--check")
         )
+        # Status only: turning it on would register a real login item on this Mac.
+        self.assertIn(
+            "Launch at login: off",
+            run(self.repo, str(app / "Contents/MacOS/spark-menubar"), "--launch-at-login", "status")
+        )
         asset = f"spark_darwin_{architecture}.tar.gz"
         archive = self.repo / asset
         p = subprocess.run(

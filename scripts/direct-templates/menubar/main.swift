@@ -12,6 +12,17 @@ private func cliURL() -> URL {
     Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent(command)
 }
 
+private var launchesAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+private func setLaunchAtLogin(_ enabled: Bool) throws {
+    let service = SMAppService.mainApp
+    if enabled {
+        if service.status != .enabled { try service.register() }
+    } else if service.status == .enabled || service.status == .requiresApproval {
+        try service.unregister()
+    }
+}
+
 // open -n -g deliberately starts a fresh instance after a bundle replacement.
 // A lock avoids duplicate menu icons while an earlier process exits.
 private final class SingleInstanceLock {
@@ -126,7 +137,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func refreshPreferences() {
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        loginItem.state = launchesAtLogin ? .on : .off
         runCLI(["auto-update", "status"]) { [weak self] result in
             guard let self else { return }
             if result.code == 0 {
@@ -149,11 +160,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     @objc private func toggleLogin() {
         do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
+            try setLaunchAtLogin(!launchesAtLogin)
             refreshPreferences()
         } catch {
             alert("Couldn't change login startup", error.localizedDescription)
@@ -239,6 +246,30 @@ if CommandLine.arguments.contains("--check") {
         exit(1)
     }
     print("Swift menu bar bundle and companion CLI are ready")
+    exit(0)
+}
+
+// Lets scripts and agents set the same preference as the menu item.
+if let flag = CommandLine.arguments.firstIndex(of: "--launch-at-login") {
+    let value = CommandLine.arguments.dropFirst(flag + 1).first ?? "status"
+    do {
+        switch value {
+        case "on": try setLaunchAtLogin(true)
+        case "off": try setLaunchAtLogin(false)
+        case "status": break
+        default:
+            fputs("Usage: --launch-at-login on|off|status\n", stderr)
+            exit(2)
+        }
+    } catch {
+        fputs("Couldn't change login startup: \(error.localizedDescription)\n", stderr)
+        exit(1)
+    }
+    if SMAppService.mainApp.status == .requiresApproval {
+        print("Launch at login: waiting for approval in System Settings > General > Login Items")
+        exit(value == "on" ? 1 : 0)
+    }
+    print("Launch at login: \(launchesAtLogin ? "on" : "off")")
     exit(0)
 }
 
