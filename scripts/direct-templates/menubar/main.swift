@@ -46,6 +46,7 @@ private struct CommandResult {
     let output: String
 }
 
+@MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let menu = NSMenu()
     private var status: NSStatusItem!
@@ -83,7 +84,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         status.menu = menu
         refreshPreferences()
         versionTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            self?.relaunchIfUpdated()
+            MainActor.assumeIsolated { self?.relaunchIfUpdated() }   // on the main run loop
         }
     }
 
@@ -104,7 +105,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         return item
     }
 
-    private func runCLI(_ arguments: [String], completion: @escaping (CommandResult) -> Void) {
+    private func runCLI(_ arguments: [String], completion: @escaping @MainActor (CommandResult) -> Void) {
         let executable = cliURL()
         DispatchQueue.global(qos: .utility).async {
             let process = Process()

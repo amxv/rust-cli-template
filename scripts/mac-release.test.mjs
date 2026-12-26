@@ -135,6 +135,15 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   };
   const log = () => fs.existsSync(path.join(state, 'log')) ? fs.readFileSync(path.join(state, 'log'), 'utf8') : '';
   const script = 'scripts/release-mac.sh';
+  // The CLI of a Rust project comes from a Linux job. A native build of the same tag stands in for it.
+  const cli = () => {
+    if (!rust) return [];
+    const target = process.env.CARGO_TARGET_DIR ?? path.join(project, 'target');
+    run('cargo', ['build', '--locked', '--release', '--bin', 'spark'], { CARGO_TARGET_DIR: target,
+      RUSTFLAGS: '--remap-path-prefix=' + os.homedir() + '=/home --remap-path-prefix=' + project + '=/src' });
+    fs.copyFileSync(path.join(target, 'release/spark'), path.join(base, 'spark'));
+    return ['--cli', path.join(base, 'spark')];
+  };
   const uploads = 'upload spark_darwin_arm64.tar.gz.sha256\nupload spark_darwin_arm64.tar.gz\n';
 
   // 0.1.0 from CI
@@ -142,7 +151,8 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   assert.match(attempt(script, ['0.1.0']).stderr, /no v0\.1\.0 release yet/);
   fs.mkdirSync(path.join(state, 'v0.1.0'));
   assert.match(attempt(script, ['v0.1.0'], { GITHUB_ACTIONS: 'true' }).stderr, /secret is missing/);
-  const published = run(script, ['v0.1.0'], { GITHUB_ACTIONS: 'true', MACOS_SIGNING_KEY_BASE64: secret });
+  if (rust) assert.match(attempt(script, ['0.1.0']).stderr, /pass --cli with the CLI from the cli job/);
+  const published = run(script, ['v0.1.0', ...cli()], { GITHUB_ACTIONS: 'true', MACOS_SIGNING_KEY_BASE64: secret });
   assert.ok(!published.includes(secret));
   assert.equal(log(), uploads);
   assert.match(run(script, ['0.1.0']), /already has its Mac download/);
@@ -171,7 +181,7 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   release('0.2.0');
   fs.mkdirSync(path.join(state, 'v0.2.0'));
   fs.writeFileSync(path.join(state, 'waiting-run'), '');
-  run(script, ['0.2.0']);
+  run(script, ['0.2.0', ...cli()]);
   assert.equal(log(), uploads + 'cancel 77\n' + uploads);
   assert.equal(git('worktree', 'list').trim().split('\n').length, 1);
 

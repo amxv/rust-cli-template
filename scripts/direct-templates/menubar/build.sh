@@ -22,7 +22,7 @@ cp "$source_dir/Info.plist" "$output/Contents/Info.plist"
 for key in CFBundleShortVersionString CFBundleVersion AppReleaseVersion; do
   /usr/libexec/PlistBuddy -c "Set :$key $version" "$output/Contents/Info.plist"
 done
-/usr/bin/swiftc -O -target arm64-apple-macos13.0 \
+/usr/bin/swiftc -swift-version 6 -O -target arm64-apple-macos13.0 \
   "$source_dir/Sources/main.swift" \
   -o "$output/Contents/MacOS/__APP_EXEC__"
 install -m 755 "$cli" "$output/Contents/Helpers/__CLI__"

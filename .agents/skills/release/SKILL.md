@@ -116,7 +116,8 @@ Treat crates.io publication as a separate publication channel with its own authe
 ## Optional Swift macOS menu bar release
 
 Projects with `apps/menubar` publish their Mac app from `.github/workflows/release-macos.yml`, which waits for
-the GitHub Release and then runs `scripts/release-mac.sh`. Before every release, check that
+the GitHub Release. A Linux job cross-compiles the CLI for Apple silicon, and a Mac job passes it to
+`scripts/release-mac.sh`, which builds the Swift app, signs and publishes. Before every release, check that
 `apps/menubar/signing/release.pem` is committed and that `docs/public/install.sh` has a `certificate` value.
 
 **If either is missing, stop and tell the user: something is wrong.** The project got its certificate when it was
@@ -124,15 +125,15 @@ set up. Never create another one, because everyone who has the app would stop ge
 `GUIDE.md` says how to restore it.
 
 **If no Mac runner has started about 10 minutes after the release appeared**, tell the user and offer to publish
-from their Mac. When they agree, run this on the Mac that has the signing key:
+from their Mac. When they agree, run this on the Mac that has the signing key, with the CLI from the same run:
 
 ```bash
-just release-mac ${VERSION}
+run="$(gh run list --workflow release-macos.yml --branch v${VERSION} --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run download "$run" --name macos-cli --dir "${TMPDIR:-/tmp}/macos-cli-${VERSION}"
+just release-mac ${VERSION} --cli "${TMPDIR:-/tmp}/macos-cli-${VERSION}"/*
 ```
 
 It builds the pushed tag, signs it with the same key, tests the installer, stops the waiting run and publishes.
-It compiles the Rust code on that Mac. To use a CLI binary built on another machine from the same
-tag, add `--cli FILE`.
 Never build a Mac download by hand, replace a published one, or create a new certificate.
 
 Afterwards the release must have `<cli>_darwin_arm64.tar.gz` and its `.sha256`.

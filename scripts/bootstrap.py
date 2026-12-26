@@ -457,7 +457,7 @@ menubar-build:
     cargo build --locked
     ./apps/menubar/build.sh "$PWD/target/{app_name}.app" "$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -n 1)" "${{CARGO_TARGET_DIR:-target}}/debug/{new.cli_name}"
 
-# Publish the Mac download of a pushed tag from this Mac
+# Publish the Mac download of a pushed tag from this Mac: just release-mac X.Y.Z --cli FILE
 release-mac version *args:
     ./scripts/release-mac.sh "$@"
 

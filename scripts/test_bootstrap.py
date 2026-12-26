@@ -233,7 +233,14 @@ class BootstrapTests(unittest.TestCase):
         for relative in NPM_JOB:
             self.assertFalse((self.repo / relative).exists(), f"direct projects can't use {relative}")
         self.assertNotIn("menubar", release)
-        self.assertIn("rust-toolchain@stable", (self.repo / ".github/workflows/release-macos.yml").read_text())
+        # Rust is cross-compiled on Linux; the Mac job gets that CLI and needs no Rust.
+        linux, mac = (self.repo / ".github/workflows/release-macos.yml").read_text().split("\n  publish:\n")
+        self.assertIn("rust-toolchain@stable", linux)
+        self.assertNotIn("rust-toolchain", mac)
+        self.assertIn("runs-on: xcode-27", mac)
+        cli = toml(self.repo, "Cargo.toml")["bin"][0]["name"]
+        self.assertIn(f"apps/menubar/build-cli.sh cli/{cli}\n", linux)
+        self.assertIn(f"--cli cli/{cli}\n", mac)
         run(self.repo, "dist", "generate", "--check")
         run(self.repo, "sh", "-n", "docs/public/install.sh")
         run(self.repo, "cargo", "fmt", "--all", "--", "--check")
