@@ -192,6 +192,15 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   assert.notEqual(onIntel.status, 0);
   assert.match(onIntel.stderr, /needs a Mac with Apple silicon/);
 
+  // An update interrupted while the app is swapped puts the installed app back
+  const interrupting = path.join(base, 'interrupting');
+  fs.mkdirSync(interrupting);
+  fs.writeFileSync(path.join(interrupting, 'mv'),
+    '#!/bin/sh\n/bin/mv "$@" || exit\ncase "$2" in */previous.app) kill -TERM "$PPID" ;; esac\n', { mode: 0o755 });
+  assert.notEqual(upgrade('0.1.0', { PATH: interrupting + ':' + env.PATH }).status, 0);
+  assert.match(run(command, ['--version'], { HOME: home }), /0\.2\.0/);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'Applications')), ['Spark.app']);
+
   // Refused downloads leave 0.2.0 in place
   const asset = 'spark_darwin_arm64.tar.gz';
   const bad = path.join(state, 'v0.3.0');

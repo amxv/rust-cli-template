@@ -41,7 +41,14 @@ version=${version#v}
 [ -z "$version" ] || valid_version "$version" || die 'Invalid CLI_VERSION'
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/$cli-install.XXXXXXXX")
-trap 'rm -rf "$stage"' EXIT HUP INT TERM
+swap=''
+cleanup() {
+  # An interruption must not lose the installed app.
+  if [ -n "$swap" ] && [ -d "$swap/previous.app" ] && [ ! -e "$app_dest" ]; then mv "$swap/previous.app" "$app_dest"; fi
+  rm -rf "$stage" ${swap:+"$swap"}
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 if [ "$mac" = 0 ]; then
   [ ! -L "$target" ] || die 'Refusing to replace a symlink installation'
@@ -139,7 +146,6 @@ fi
 
 mkdir -p "$apps_dir"
 swap=$(mktemp -d "$apps_dir/.$cli-install.XXXXXXXX")
-trap 'rm -rf "$stage" "$swap"' EXIT HUP INT TERM
 cp -R "$fresh" "$swap/$app"
 app_program="$app_dest/Contents/MacOS/$app_exec"
 app_pids() {
