@@ -2,7 +2,6 @@
 name = "mycli"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98.0"
 description = "A Rust CLI starter with releases, npm distribution, and docs wired up"
 license = "Apache-2.0"
 repository = "https://github.com/amxv/rust-cli-template"

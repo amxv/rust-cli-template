@@ -8,6 +8,8 @@ use crate::commands::auto_update;
 
 const INSTALLER_SITE: &str = "__SITE__";
 const GITHUB_LATEST: &str = "https://github.com/__OWNER__/__REPO__/releases/latest";
+/// The Mac download is a signed app with this CLI inside it.
+const MAC_APP: bool = __MAC_APP__;
 const TAG_PREFIX: &str = "/__OWNER__/__REPO__/releases/tag/v";
 
 fn parse_version(value: &str) -> Option<[u64; 3]> {
@@ -55,6 +57,21 @@ fn latest_version() -> Result<String> {
     latest_from_location(location)
 }
 
+/// Mac apps are published on their own, so a release can be out for other systems first.
+fn mac_download_ready(version: &str) -> Result<bool> {
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
+    let url = format!("https://github.com/__OWNER__/__REPO__/releases/download/v{version}/__BINARY___darwin_{arch}.tar.gz");
+    let output = Command::new("curl")
+        .args(["--proto", "=https", "--tlsv1.2", "-sSIL", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_code}"])
+        .arg(url)
+        .output().context("curl is required to check releases")?;
+    match String::from_utf8_lossy(&output.stdout).trim() {
+        "200" => Ok(true),
+        "404" => Ok(false),
+        code => bail!("Unable to check the Mac download (HTTP {code})"),
+    }
+}
+
 /// `upgrade --automatic` is reserved for the background OS scheduler. It
 /// persists the daily check before network I/O and never flips a user's opt-out.
 pub fn run(check: bool, automatic: bool) -> Result<()> {
@@ -70,6 +87,10 @@ pub fn run(check: bool, automatic: bool) -> Result<()> {
     let release = parse_version(&latest).context("Latest stable version was invalid")?;
     if release <= installed {
         if !check { println!("Already up to date."); }
+        return Ok(())
+    }
+    if MAC_APP && cfg!(target_os = "macos") && !mac_download_ready(&latest)? {
+        println!("Version {latest} is not out for macOS yet.");
         return Ok(())
     }
     if check {

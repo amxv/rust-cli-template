@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 CARGO_TOML = ROOT / "Cargo.toml"
 DIST_TOML = ROOT / "dist-workspace.toml"
-TOOLCHAIN_TOML = ROOT / "rust-toolchain.toml"
 ASTRO_CONFIG = ROOT / "docs" / "astro.config.mjs"
 APACHE_LICENSE = ROOT / "scripts" / "licenses" / "Apache-2.0.txt"
 
@@ -69,7 +68,6 @@ class State:
     homepage: str
     canonical_url: str
     license: str
-    rust_version: str
     crates_io: bool
     distribution: str
     macos_menubar: bool
@@ -91,7 +89,7 @@ class State:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Initialize Rust CLI, repository, npm, docs, license, and toolchain identity."
+        description="Initialize Rust CLI, repository, npm, docs, and license identity."
     )
     parser.add_argument("--cli-name", help="User-facing binary/command name")
     parser.add_argument("--crate-name", help="Cargo package name; defaults to --cli-name")
@@ -101,12 +99,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--distribution", choices=("npm", "direct"), default=None,
                         help="npm (default) or direct GitHub Releases with website installers and upgrade")
     parser.add_argument("--macos-menubar", action="store_true",
-                        help="Include an ad-hoc-signed Swift menu bar .app in direct macOS releases")
+                        help="Include a Swift menu bar .app, signed with the project's own certificate, in direct macOS releases")
     parser.add_argument("--description", help="One-line project description")
     parser.add_argument("--homepage", help="Project homepage URL")
     parser.add_argument("--canonical-url", help="Canonical docs-site URL")
     parser.add_argument("--license", help="SPDX license identifier; Apache-2.0 by default")
-    parser.add_argument("--rust-version", help="Pinned Rust toolchain, e.g. 1.98.0")
     crates = parser.add_mutually_exclusive_group()
     crates.add_argument("--crates-io", action="store_true", dest="crates_io")
     crates.add_argument("--no-crates-io", action="store_false", dest="crates_io")
@@ -156,7 +153,6 @@ def current_state() -> State:
     npm_package = dist.get("npm-package", package["name"])
     distribution = "npm" if "npm" in dist.get("installers", []) else "direct"
 
-    toolchain = read_toml(TOOLCHAIN_TOML)["toolchain"]["channel"]
     astro = ASTRO_CONFIG.read_text()
     site_match = re.search(r'site:\s*"([^"]+)"', astro)
     canonical = site_match.group(1) if site_match else package.get("homepage", repository)
@@ -172,7 +168,6 @@ def current_state() -> State:
         homepage=package.get("homepage", repository),
         canonical_url=canonical,
         license=package.get("license", "Apache-2.0"),
-        rust_version=toolchain,
         crates_io=package.get("publish", True) is not False,
         distribution=distribution,
         macos_menubar=(ROOT / "apps/menubar/Info.plist").is_file(),
@@ -257,7 +252,6 @@ def resolve_state(current: State, args: argparse.Namespace) -> State:
         homepage=homepage,
         canonical_url=canonical,
         license=normalize_license(args.license or current.license),
-        rust_version=args.rust_version or current.rust_version,
         crates_io=current.crates_io if args.crates_io is None else args.crates_io,
         distribution=distribution,
         macos_menubar=macos_menubar,
@@ -282,8 +276,6 @@ def validate_state(state: State) -> None:
         raise SystemExit(f"Invalid GitHub owner: {state.github_owner}")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", state.github_repo):
         raise SystemExit(f"Invalid GitHub repository: {state.github_repo}")
-    if not re.fullmatch(r"\d+\.\d+(?:\.\d+)?", state.rust_version):
-        raise SystemExit(f"Invalid Rust version: {state.rust_version}")
     for label, value in (("homepage", state.homepage), ("canonical URL", state.canonical_url)):
         parsed = urlparse(value)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -302,7 +294,6 @@ def replace_assignment(text: str, key: str, value: str, *, quoted: bool = True) 
 def update_cargo(current: State, new: State) -> None:
     text = CARGO_TOML.read_text()
     text = replace_assignment(text, "name", new.crate_name)
-    text = replace_assignment(text, "rust-version", new.rust_version)
     text = replace_assignment(text, "description", new.description)
     text = replace_assignment(text, "license", new.license)
     text = replace_assignment(text, "repository", new.github_url)
@@ -331,25 +322,6 @@ def update_dist(new: State) -> None:
         text = replace_assignment(text, "publish-jobs", '[]', quoted=False)
         text = re.sub(r'(?m)^npm-(?:scope|package)\s*=.*\n', "", text)
     DIST_TOML.write_text(text)
-
-
-def update_toolchain(new: State) -> None:
-    text = TOOLCHAIN_TOML.read_text()
-    TOOLCHAIN_TOML.write_text(replace_assignment(text, "channel", new.rust_version))
-
-
-def update_ci_toolchain(new: State) -> None:
-    """Keep generated GitHub CI aligned with the project's pinned Rust toolchain."""
-    workflow = ROOT / ".github/workflows/ci.yml"
-    text = workflow.read_text()
-    for pattern, replacement in (
-        (r"(?m)^(      - name: Install Rust )\d+\.\d+(?:\.\d+)?$", new.rust_version),
-        (r"(?m)^(          toolchain: )\d+\.\d+(?:\.\d+)?$", new.rust_version),
-    ):
-        text, count = re.subn(pattern, lambda match: match.group(1) + replacement, text, count=1)
-        if count != 1:
-            raise SystemExit("Could not synchronize Rust version in .github/workflows/ci.yml")
-    workflow.write_text(text)
 
 
 def update_source_identity(current: State, new: State) -> None:
@@ -428,6 +400,7 @@ def configure_distribution(new: State) -> None:
         "__OWNER__": new.github_owner,
         "__REPO__": new.github_repo,
         "__SITE__": new.canonical_url.rstrip("/"),
+        "__MAC_APP__": "true" if new.macos_menubar else "false",
     }
     if new.macos_menubar:
         app_name = "".join(word[:1].upper() + word[1:] for word in re.split(r"[._-]+", new.cli_name) if word)
@@ -452,7 +425,7 @@ def configure_distribution(new: State) -> None:
         target = ROOT / destination
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
-        if destination == "apps/menubar/build.sh":
+        if destination.endswith(".sh") and not destination.startswith("docs/"):
             target.chmod(0o755)
 
     generate("install-menubar.sh" if new.macos_menubar else "install.sh", "docs/public/install.sh")
@@ -463,17 +436,29 @@ def configure_distribution(new: State) -> None:
         generate("menubar/Info.plist", "apps/menubar/Info.plist")
         generate("menubar/build.sh", "apps/menubar/build.sh")
         generate("menubar/main.swift", "apps/menubar/Sources/main.swift")
-        generate("menubar/publish-menubar.yml", ".github/workflows/publish-menubar.yml")
+        generate("menubar/build-cli.sh", "apps/menubar/build-cli.sh")
+        generate("menubar/release-mac.sh", "scripts/release-mac.sh")
+        generate("menubar/release-macos.yml", ".github/workflows/release-macos.yml")
+        justfile = ROOT / "Justfile"
+        recipes = justfile.read_text()
+        if "release-mac version" not in recipes:
+            justfile.write_text(recipes.rstrip("\n") + f'''
+
+# A development build of the app in target/{app_name}.app
+menubar-build:
+    cargo build --locked
+    ./apps/menubar/build.sh "$PWD/target/{app_name}.app" "$(uname -m)" "$(sed -n 's/^version = "\\(.*\\)"/\\1/p' Cargo.toml | head -n 1)" "${{CARGO_TARGET_DIR:-target}}/debug/{new.cli_name}"
+
+# Publish the Mac download of a pushed tag from this Mac
+release-mac version *args:
+    ./scripts/release-mac.sh "$@"
+
+signing-provision:
+    node scripts/provision-signing.mjs
+''')
+        # release-macos.yml publishes the Mac app, so no other platform waits for a Mac runner.
         dist_text = DIST_TOML.read_text()
-        if "post-announce-jobs" not in dist_text:
-            dist_text = dist_text.replace(
-                'publish-jobs = []\n',
-                'publish-jobs = []\n'
-                'post-announce-jobs = ["./publish-menubar"]\n'
-                'github-custom-job-permissions = { "publish-menubar" = { contents = "write" } }\n',
-                1,
-            )
-        DIST_TOML.write_text(dist_text)
+        DIST_TOML.write_text(re.sub(r'(?m)^  "[a-z0-9_]+-apple-darwin",\n', "", dist_text))
 
     cli_file = ROOT / "src/cli.rs"
     cli = cli_file.read_text()
@@ -622,8 +607,6 @@ def main() -> None:
 
     update_cargo(current, new)
     update_dist(new)
-    update_toolchain(new)
-    update_ci_toolchain(new)
     update_source_identity(current, new)
     update_docs_metadata(new)
     (ROOT / "LICENSE").write_text(license_text)
@@ -637,7 +620,6 @@ def main() -> None:
     if new.distribution == "npm":
         print(f"npm package: {new.npm_full_name}")
     print("README and docs pages are intentionally left for the project agent.")
-    print(f"Rust: {new.rust_version}")
     print(f"License: {new.license}")
     print(f"crates.io publishing: {'enabled' if new.crates_io else 'disabled'}")
 

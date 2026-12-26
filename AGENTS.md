@@ -57,7 +57,7 @@ dist generate
 
 ## Coding conventions
 
-- Use Rust 2024 idioms and the pinned toolchain in `rust-toolchain.toml`.
+- Use Rust 2024 idioms on the latest stable toolchain (`rust-toolchain.toml`).
 - Keep `main.rs` tiny. Put behavior in the library and command/domain modules so it is testable without process plumbing.
 - Prefer typed `clap` arguments and subcommands over manual argument parsing.
 - Preserve useful command-local `--help` output and examples as the surface grows.
@@ -82,8 +82,8 @@ Scheduler (Windows), independently of the CLI process. Auto-update is off by
 default; failures do not silently turn it off or create retry loops.
 
 Bootstrap synchronizes Cargo metadata, binary/crate references, selected
-`dist` publishing method, docs identity fields, canonical URL, license, Rust
-toolchain, and GitHub CI Rust version. The `just bootstrap` recipe preserves
+`dist` publishing method, docs identity fields, canonical URL, and
+license. The `just bootstrap` recipe preserves
 quoted, multi-word arguments. GitHub owner/repo are inferred from the cloned origin when
 possible. README and docs pages are deliberately left for project agents to
 write. Once setup is final, run `just bootstrap-clean` and rerun `just check`.
@@ -91,19 +91,20 @@ Cleanup also removes the CI step that checked the now-deleted bootstrap script.
 
 ## Optional macOS menu bar scaffold
 
-The Swift/AppKit app is opt-in via **--macos-menubar**, only with direct releases.
-It lives in apps/menubar with its build script, while the Rust CLI owns
-upgrade and auto-update behavior. cargo-dist includes the
-.github/workflows/publish-menubar.yml custom post-announce job only for this
-mode. That job attaches arm64 and Intel signed app + Rust CLI tarballs and
-SHA-256 checksum sidecars to the release. The website installer installs the
-pair and reopens a previously running app on upgrade.
+The Swift/AppKit app is opt-in with `--macos-menubar`, only for direct distribution. README.md explains the
+layout, signing and releases. What to keep intact:
 
-When the flag is omitted, generate no macOS app, app CI job, or bundled
-installer. Bootstrap-clean removes unused Swift templates; real app sources
-are retained only in opted-in projects. Ad-hoc signing plus scripted curl/tar
-installation does not provide Developer ID notarization. Do not disable
-Gatekeeper or claim that browser downloads are warning-free.
+- `apps/menubar/build.sh` puts the CLI inside the app (`Contents/Helpers/`) and signs both.
+- `apps/menubar/signing/release.pem` is the public release certificate and `docs/public/install.sh` pins it.
+  Never create a new one, change the bundle identifier or sign releases another way: macOS would treat
+  the update as a different app and users would lose their permissions.
+- `scripts/release-mac.sh` is the only way Mac downloads are published, in CI and on a Mac.
+- Hardened runtime is off. Turning it on needs entitlements for the microphone and similar access.
+- `scripts/mac-release.test.mjs` runs the whole release and upgrade path against stand-ins for GitHub and
+  the Keychain. Tests must never touch the real ones, or register login items.
+
+Without the flag, a project has no app, no Mac release job and no app installer. With it, cargo-dist has
+no Apple targets, because the app carries the Mac CLI.
 
 ## Docs boundary
 

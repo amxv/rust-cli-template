@@ -45,10 +45,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Install Rust 1.98.0
+      - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.98.0
+          toolchain: stable
           components: clippy,rustfmt
 
       - name: Cache Rust build

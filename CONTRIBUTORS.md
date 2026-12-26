@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Rust from `rust-toolchain.toml` (currently 1.98.0)
+- Rust from `rust-toolchain.toml` (latest stable)
 - `just`
 - Bun for documentation work
 - `dist` 0.32.0 when changing or inspecting release configuration

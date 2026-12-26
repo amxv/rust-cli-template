@@ -23,11 +23,10 @@ just bootstrap \
   --cli-name pluck \
   --npm-package @acme/pluck \
   --description "A fast file picker" \
-  --license Apache-2.0 \
-  --rust-version 1.98.0
+  --license Apache-2.0
 ```
 
-The bootstrap script detects the new GitHub origin and synchronizes Cargo, `dist`, docs, npm, license, and toolchain metadata.
+The bootstrap script detects the new GitHub origin and synchronizes Cargo, `dist`, docs, npm, and license metadata.
 
 ## Run the starter
 

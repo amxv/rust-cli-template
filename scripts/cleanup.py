@@ -28,6 +28,8 @@ def main() -> None:
     if count != 1:
         raise SystemExit("Could not find the bootstrap and bootstrap-clean recipes in Justfile")
 
+    updated = updated.replace("\nsigning-provision:\n    node scripts/provision-signing.mjs\n", "")
+
     # The source template checks its bootstrap script in CI. Generated projects
     # must not try to check a script that bootstrap-clean has just deleted.
     ci_workflow = ROOT / ".github/workflows/ci.yml"
@@ -44,6 +46,8 @@ def main() -> None:
     for relative in [
         "scripts/bootstrap.py", "scripts/cleanup.py", "scripts/test_bootstrap.py",
         "scripts/provision-vercel.mjs", "scripts/provision-vercel.test.mjs",
+        "scripts/provision-signing.mjs", "scripts/provision-signing.test.mjs",
+        "scripts/mac-release.test.mjs",
     ]:
         (ROOT / relative).unlink(missing_ok=True)
     for relative in ["scripts/licenses", "scripts/direct-templates", "scripts/__pycache__"]:

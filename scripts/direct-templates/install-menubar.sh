@@ -1,39 +1,34 @@
 #!/bin/sh
-# Installs the CLI; on macOS also installs and relaunches its signed Swift .app.
-# curl/tar creates no Finder quarantine metadata. This is NOT notarization.
+# Installs __APP_NAME__.app, with the __CLI__ command inside it, on macOS, and the plain CLI on Linux.
+# Mac releases are signed with this project's own certificate, so macOS sees every update as the same
+# app and keeps its permissions. This is NOT notarization; curl and tar add no quarantine mark.
 set -eu
 cli='__CLI__'
 binary='__BINARY__'
 app='__APP_NAME__.app'
 app_exec='__APP_EXEC__'
+app_id='__APP_ID__'
 repo='https://github.com/__OWNER__/__REPO__'
+# SHA-1 of the release certificate. signing-provision writes it here.
+certificate=''
 action=${1:-install}
+die() { echo "$cli: $*" >&2; exit 1; }
 case "$action" in install|upgrade|--check) ;; *) echo "Usage: install.sh [upgrade|--check]" >&2; exit 2 ;; esac
 case "$(uname -s)" in
-  Darwin) os=darwin; mac=1 ;;
-  Linux) os=linux; mac=0 ;;
-  *) echo 'On Windows use __SITE__/install.ps1' >&2; exit 1 ;;
+  Darwin) mac=1 ;;
+  Linux) mac=0 ;;
+  *) die 'On Windows use __SITE__/install.ps1' ;;
 esac
 case "$(uname -m)" in
   arm64|aarch64) arch=arm64 ;;
   x86_64|amd64) arch=amd64 ;;
-  *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
+  *) die 'Unsupported CPU architecture' ;;
 esac
-install_dir=${CLI_INSTALL_DIR:-"$HOME/.local/bin"}
-case "$install_dir" in /*) ;; *) echo 'CLI_INSTALL_DIR must be absolute' >&2; exit 1 ;; esac
-target=${CLI_UPGRADE_TARGET:-"$install_dir/$cli"}
-case "$target" in /*) ;; *) echo 'CLI_UPGRADE_TARGET must be absolute' >&2; exit 1 ;; esac
-install_dir=$(dirname "$target")
-app_dest="$install_dir/$app"
-if [ -L "$target" ] || [ -L "$app_dest" ]; then
-  echo 'Refusing to replace a symlink installation' >&2; exit 1
-fi
-if [ "$action" = install ] && { [ -e "$target" ] || [ -e "$app_dest" ]; }; then
-  echo "$cli is installed. Use '$cli upgrade' rather than reinstalling." >&2; exit 1
-fi
-if [ "$action" = upgrade ] && [ ! -f "$target" ]; then
-  echo "No installed CLI at $target" >&2; exit 1
-fi
+for tool in curl awk; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
+link_dir=${CLI_INSTALL_DIR:-"$HOME/.local/bin"}
+case "$link_dir" in /*) ;; *) die 'CLI_INSTALL_DIR must be absolute' ;; esac
+target=${CLI_UPGRADE_TARGET:-"$link_dir/$cli"}
+case "$target" in /*) ;; *) die 'CLI_UPGRADE_TARGET must be absolute' ;; esac
 if [ "$action" = --check ]; then
   printf 'Installed: '
   if [ -x "$target" ]; then "$target" --version; else echo '(not installed)'; fi
@@ -41,103 +36,112 @@ if [ "$action" = --check ]; then
     -w 'Latest release: %{url_effective}\n' "$repo/releases/latest"
   exit 0
 fi
-
+valid_version() { printf '%s\n' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; }
 version=${CLI_VERSION:-}
-if [ -n "$version" ]; then
-  version=${version#v}
-  printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo 'Invalid CLI_VERSION' >&2; exit 1; }
-  base="$repo/releases/download/v$version"
-else
-  base="$repo/releases/latest/download"
-fi
-# Linux uses the regular checksum-verifying cargo-dist shell installer.
-# The macOS path below installs the paired CLI + signed .app archive.
-if [ "$mac" = 0 ]; then
-  umask 077
-  stage=$(mktemp -d "${TMPDIR:-/tmp}/$cli-install.XXXXXXXX")
-  trap 'rm -rf "$stage"' EXIT HUP INT TERM
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
-    "$base/$cli-installer.sh" -o "$stage/installer.sh"
-  __CLI_ENV___INSTALL_DIR="$install_dir"
-  export __CLI_ENV___INSTALL_DIR
-  if ! command -v sha256sum >/dev/null 2>&1; then
-    command -v shasum >/dev/null 2>&1 || { echo 'sha256sum or shasum is required' >&2; exit 1; }
-    printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' > "$stage/sha256sum"
-    chmod 755 "$stage/sha256sum"
-    PATH="$stage:$PATH"
-    export PATH
-  fi
-  sh "$stage/installer.sh"
-  exit 0
-fi
-for tool in curl awk tar; do
-  command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required" >&2; exit 1; }
-done
+version=${version#v}
+[ -z "$version" ] || valid_version "$version" || die 'Invalid CLI_VERSION'
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/$cli-install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
-if [ "$mac" = 1 ]; then
-  asset="${binary}_darwin_${arch}.tar.gz"
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/$asset.sha256" -o "$stage/sums"
-else
-  asset="${binary}_linux_${arch}"
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/SHA256SUMS" -o "$stage/sums"
-fi
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/$asset" -o "$stage/$asset"
-if [ "$mac" = 1 ]; then
-  expected=$(awk 'NF { n++; value=$1 } END { if (n == 1) print value }' "$stage/sums")
-else
-  expected=$(awk -v name="$asset" '$2 == name { n++; value=$1 } END { if (n == 1) print value }' "$stage/sums")
-fi
-printf '%s' "$expected" | grep -Eq '^[[:xdigit:]]{64}$' || { echo 'Missing or ambiguous release checksum' >&2; exit 1; }
-if command -v shasum >/dev/null 2>&1; then
-  actual=$(shasum -a 256 "$stage/$asset" | awk '{print $1}')
-else
-  actual=$(sha256sum "$stage/$asset" | awk '{print $1}')
-fi
-[ "$actual" = "$expected" ] || { echo 'Checksum mismatch; installation unchanged' >&2; exit 1; }
 
-if [ "$mac" = 1 ]; then
-  mkdir "$stage/unpacked"
-  tar -tzf "$stage/$asset" | while IFS= read -r entry; do
-    case "$entry" in
-      "$cli"|"$app"|"$app/"|"$app/"*|LICENSE) ;;
-      *) echo "Unexpected or unsafe archive member: $entry" >&2; exit 1 ;;
-    esac
-  done
-  tar -xzf "$stage/$asset" -C "$stage/unpacked"
-  [ -x "$stage/unpacked/$cli" ] || { echo 'Archive is missing the CLI' >&2; exit 1; }
-  [ -x "$stage/unpacked/$app/Contents/MacOS/$app_exec" ] || { echo 'Archive is missing the menu bar app' >&2; exit 1; }
-  codesign --verify --deep --strict "$stage/unpacked/$app"
-  "$stage/unpacked/$app/Contents/MacOS/$app_exec" --check
-  source_cli="$stage/unpacked/$cli"
-else
-  source_cli="$stage/$asset"
-  chmod 755 "$source_cli"
-fi
-"$source_cli" --version
-mkdir -p "$install_dir"
-
-if [ "$mac" != 1 ]; then
-  pending=$(mktemp "$install_dir/.$cli-next.XXXXXXXX")
-  trap 'rm -rf "$stage"; rm -f "$pending"' EXIT HUP INT TERM
-  cp "$source_cli" "$pending"
-  chmod 755 "$pending"
-  mv -f "$pending" "$target"
-  "$target" --version
-  printf 'Installed %s at %s\n' "$cli" "$target"
+if [ "$mac" = 0 ]; then
+  [ ! -L "$target" ] || die 'Refusing to replace a symlink installation'
+  if [ "$action" = install ] && [ -e "$target" ]; then die "Already installed. Run '$cli upgrade' instead."; fi
+  if [ "$action" = upgrade ] && [ ! -f "$target" ]; then die "No installed CLI at $target"; fi
+  if [ -n "$version" ]; then base="$repo/releases/download/v$version"; else base="$repo/releases/latest/download"; fi
+  # cargo-dist's own installer verifies the archive.
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/$cli-installer.sh" -o "$stage/installer.sh"
+  __CLI_ENV___INSTALL_DIR=$(dirname "$target")
+  export __CLI_ENV___INSTALL_DIR
+  sh "$stage/installer.sh"
   exit 0
 fi
 
-# Stage BOTH replacements before stopping the menu bar process. If any move
-# fails, recover the old CLI/app from the sibling backup directory.
-staged=$(mktemp -d "$install_dir/.$cli-stage.XXXXXXXX")
-backup=$(mktemp -d "$install_dir/.$cli-backup.XXXXXXXX")
-trap 'rm -rf "$stage" "$staged" "$backup"' EXIT HUP INT TERM
-cp "$source_cli" "$staged/$cli"
-chmod 755 "$staged/$cli"
-cp -R "$stage/unpacked/$app" "$staged/$app"
-codesign --verify --deep --strict "$staged/$app"
+# --- macOS ---
+[ -n "$certificate" ] || die 'There is no Mac release yet'
+apps_dir="$HOME/Applications"
+app_dest="$apps_dir/$app"
+inner="Contents/Helpers/$cli"
+link="$link_dir/$cli"
+if [ "$action" = upgrade ]; then
+  app_dest=${target%"/$inner"}
+  if [ "$app_dest" = "$target" ] || [ "$(basename "$app_dest")" != "$app" ] || [ ! -d "$app_dest" ]; then
+    die "$target is not inside $app, so it cannot be upgraded. Install the app first."
+  fi
+  apps_dir=$(dirname "$app_dest")
+else
+  [ ! -e "$app_dest" ] || die "Already installed. Run '$app_dest/$inner upgrade' instead."
+  if [ -e "$link" ] || [ -L "$link" ]; then
+    [ "$(readlink "$link" 2>/dev/null)" = "$app_dest/$inner" ] || die "$link belongs to something else. Remove it first."
+  fi
+fi
+[ ! -L "$app_dest" ] || die "Refusing to replace the symlink $app_dest"
+
+asset="${binary}_darwin_${arch}.tar.gz"
+has_download() {
+  code=$(curl --proto '=https' --tlsv1.2 -sSIL --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' \
+    "$repo/releases/download/v$1/$asset") || die 'Cannot reach GitHub'
+  case "$code" in 200) return 0 ;; 404) return 1 ;; *) die "GitHub returned HTTP $code" ;; esac
+}
+if [ -z "$version" ]; then
+  version=$(curl --proto '=https' --tlsv1.2 -fsSIL --max-time 30 -o /dev/null -w '%{url_effective}' "$repo/releases/latest") ||
+    die 'Cannot read the latest release'
+  version=${version##*/v}
+  valid_version "$version" || die 'The latest release has an unexpected version'
+  if ! has_download "$version"; then
+    # A release can be out for other systems before its Mac download is.
+    found=''
+    curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 \
+      'https://api.github.com/repos/__OWNER__/__REPO__/releases?per_page=30' -o "$stage/releases.json"
+    for candidate in $(sed -n 's/^ *"tag_name": *"v\([0-9.]*\)".*/\1/p' "$stage/releases.json"); do
+      if valid_version "$candidate" && has_download "$candidate"; then found=$candidate; break; fi
+    done
+    [ -n "$found" ] || die 'There is no Mac release yet'
+    version=$found
+  fi
+fi
+# release-mac.sh installs from a local folder before it publishes.
+protocols='=https'
+base="$repo/releases/download/v$version"
+if [ -n "${CLI_DOWNLOAD_BASE:-}" ]; then protocols='=https,file'; base=$CLI_DOWNLOAD_BASE; fi
+curl --proto "$protocols" --tlsv1.2 -fsSL --retry 3 "$base/$asset.sha256" -o "$stage/sum"
+curl --proto "$protocols" --tlsv1.2 -fsSL --retry 3 "$base/$asset" -o "$stage/$asset"
+expected=$(awk 'NF { n++; value=$1 } END { if (n == 1) print value }' "$stage/sum")
+actual=$(shasum -a 256 "$stage/$asset" | awk '{ print $1 }')
+[ -n "$expected" ] && [ "$actual" = "$expected" ] || die 'Checksum mismatch; nothing was installed'
+tar -tzf "$stage/$asset" >"$stage/members"
+while IFS= read -r entry; do
+  case "$entry" in
+    ../*|*/../*|*/..) die "Unsafe archive member: $entry" ;;
+    "$app"|"$app/"|"$app/"*|LICENSE) ;;
+    *) die "Unexpected archive member: $entry" ;;
+  esac
+done <"$stage/members"
+mkdir "$stage/unpacked"
+tar -xzf "$stage/$asset" -C "$stage/unpacked"
+fresh="$stage/unpacked/$app"
+
+# The checksum only shows that the download is complete. The certificate shows who built it.
+verify() {
+  codesign --verify --deep --strict "$1" &&
+    codesign --verify --strict -R="identifier \"$app_id\" and certificate leaf = H\"$certificate\"" "$1" &&
+    codesign --verify --strict -R="identifier \"$app_id.cli\" and certificate leaf = H\"$certificate\"" "$1/$inner"
+}
+verify "$fresh" || die "$app is not signed with this project's release certificate"
+if [ -d "$app_dest" ]; then
+  # What macOS itself compares before it keeps permissions. Development builds have no fixed identity.
+  identity=$(codesign -d -r- "$app_dest" 2>/dev/null | sed -n 's/^designated => //p')
+  [ -z "$identity" ] || codesign --verify --strict -R="$identity" "$fresh" ||
+    die "The new $app is signed differently from the installed one; nothing was replaced"
+fi
+[ "$(plutil -extract AppReleaseVersion raw "$fresh/Contents/Info.plist")" = "$version" ] ||
+  die "The download does not contain version $version"
+"$fresh/Contents/MacOS/$app_exec" --check >/dev/null
+
+mkdir -p "$apps_dir"
+swap=$(mktemp -d "$apps_dir/.$cli-install.XXXXXXXX")
+trap 'rm -rf "$stage" "$swap"' EXIT HUP INT TERM
+cp -R "$fresh" "$swap/$app"
 app_program="$app_dest/Contents/MacOS/$app_exec"
 app_pids() {
   /bin/ps -axww -o uid= -o pid= -o command= 2>/dev/null |
@@ -147,37 +151,33 @@ app_pids() {
         if ($0 == executable || $0 == executable " --after-upgrade") print pid
       }'
 }
+launch() { /usr/bin/open -n -g "$app_dest" --args --after-upgrade; }
 was_running=0
 if [ -n "$(app_pids)" ]; then
   was_running=1
   for pid in $(app_pids); do kill -TERM "$pid" 2>/dev/null || true; done
-  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-    [ -z "$(app_pids)" ] && break
-    sleep 0.1
-  done
-  [ -z "$(app_pids)" ] || { echo 'Menu bar app did not exit; nothing was replaced' >&2; exit 1; }
+  tries=0
+  while [ -n "$(app_pids)" ] && [ "$tries" -lt 30 ]; do sleep 0.1; tries=$((tries + 1)); done
+  [ -z "$(app_pids)" ] || die 'The menu bar app did not quit; nothing was replaced'
 fi
-if [ -d "$app_dest" ]; then mv "$app_dest" "$backup/old-app"; fi
-if [ -f "$target" ]; then mv "$target" "$backup/old-cli"; fi
 restore() {
   rm -rf "$app_dest"
-  rm -f "$target"
-  [ ! -d "$backup/old-app" ] || mv "$backup/old-app" "$app_dest"
-  [ ! -f "$backup/old-cli" ] || mv "$backup/old-cli" "$target"
-  if [ "$was_running" = 1 ] && [ -d "$app_dest" ]; then
-    /usr/bin/open -n -g "$app_dest" --args --after-upgrade >/dev/null 2>&1 || true
-  fi
+  [ ! -d "$swap/previous.app" ] || mv "$swap/previous.app" "$app_dest"
+  if [ "$was_running" = 1 ] && [ -d "$app_dest" ]; then launch >/dev/null 2>&1 || true; fi
 }
-if ! mv "$staged/$app" "$app_dest" || ! mv "$staged/$cli" "$target"; then
-  restore; echo 'Install failed; restored previous CLI and app' >&2; exit 1
+if [ -d "$app_dest" ]; then mv "$app_dest" "$swap/previous.app"; fi
+if ! mv "$swap/$app" "$app_dest" || ! verify "$app_dest"; then
+  restore
+  die 'Install failed; the previous version was put back'
 fi
-if ! codesign --verify --deep --strict "$app_dest" || ! "$target" --version; then
-  restore; echo 'Installed app or CLI failed verification; restored previous release' >&2; exit 1
+if [ "$action" = install ]; then
+  mkdir -p "$link_dir"
+  ln -sfn "$app_dest/$inner" "$link"
+  printf 'Installed %s, and the %s command at %s\n' "$app_dest" "$cli" "$link"
+  case ":$PATH:" in *":$link_dir:"*) ;; *) printf 'Add %s to your PATH to run %s\n' "$link_dir" "$cli" ;; esac
+else
+  printf 'Upgraded %s to %s\n' "$app_dest" "$version"
 fi
-rm -rf "$backup/old-app"
-rm -f "$backup/old-cli"
-printf 'Installed %s and %s at %s\n' "$cli" "$app" "$install_dir"
 if [ "${CLI_NO_LAUNCH:-0}" != 1 ] && { [ "$action" = install ] || [ "$was_running" = 1 ]; }; then
-  /usr/bin/open -n -g "$app_dest" --args --after-upgrade ||
-    echo "Installed successfully, but could not launch $app; open it manually." >&2
+  launch || echo "Installed, but could not open $app. Open it yourself." >&2
 fi

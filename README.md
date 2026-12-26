@@ -2,7 +2,7 @@
 
 A Rust-first starter for shipping command-line applications with reproducible builds, CI, GitHub Releases, and an Astro/ZueDocs website. Choose **one** distribution method during Bootstrap and retire the setup scripts when the project is initialized.
 
-The included tooling is Rust 2024, `clap`, `anyhow`, unit/integration tests, strict Clippy, a pinned toolchain, and `cargo-dist` for native release artifacts and checksums.
+The included tooling is Rust 2024, `clap`, `anyhow`, unit/integration tests, strict Clippy, the latest stable toolchain, and `cargo-dist` for native release artifacts and checksums.
 
 | | npm | Direct |
 | --- | --- | --- |
@@ -32,8 +32,7 @@ just bootstrap \
   --distribution npm \
   --npm-package @acme/pluck \
   --description "A fast file picker" \
-  --license Apache-2.0 \
-  --rust-version 1.98.0
+  --license Apache-2.0
 ```
 
 Or use **direct installation** with no npm publishing:
@@ -45,13 +44,12 @@ just bootstrap \
   --description "A fast file picker" \
   --homepage https://pluck.example.com \
   --canonical-url https://pluck.example.com \
-  --license Apache-2.0 \
-  --rust-version 1.98.0
+  --license Apache-2.0
 ```
 
-`1.98.0` is the toolchain pinned in this template; for new projects, resolve the latest stable Rust and pass its exact version. The owner and repository can be inferred from `origin`. Use `--crate-name` when the Cargo crate and executable should have different names, and opt in to crates.io separately with `--crates-io` if the crate name is available. `--npm-package` is only valid in npm mode.
+Projects follow the latest stable Rust, locally (`rust-toolchain.toml`) and in CI. The owner and repository can be inferred from `origin`. Use `--crate-name` when the Cargo crate and executable should have different names, and opt in to crates.io separately with `--crates-io` if the crate name is available. `--npm-package` is only valid in npm mode.
 
-Bootstrap synchronizes the Cargo package and binary identity, test references, `Cargo.lock`, pinned toolchain, `dist-workspace.toml`, generated release workflow, Astro canonical URL, and site identity fields in `docs/src/data/docs.ts`. Direct bootstrap needs the `cargo-dist` version pinned in `dist-workspace.toml` so it can regenerate the release workflow.
+Bootstrap synchronizes the Cargo package and binary identity, test references, `Cargo.lock`, `dist-workspace.toml`, generated release workflow, Astro canonical URL, and site identity fields in `docs/src/data/docs.ts`. Direct bootstrap needs the `cargo-dist` version pinned in `dist-workspace.toml` so it can regenerate the release workflow.
 
 **Bootstrap intentionally leaves `README.md` and documentation pages untouched.** The project's agent should replace starter prose with actual product guidance, update the landing page, and implement the real CLI commands. The template starts with a small `hello` command, not a finished application.
 
@@ -156,17 +154,30 @@ Include **--macos-menubar** when selecting **--distribution direct**:
 just bootstrap \
   --cli-name pluck --distribution direct --macos-menubar \
   --description "A fast file picker" \
-  --canonical-url https://pluck.example.com \
-  --rust-version 1.98.0
+  --canonical-url https://pluck.example.com
 ~~~
 
-This generates **apps/menubar/** containing a Swift/AppKit starter, Info.plist, and an ad-hoc signing build script. Its minimal menu includes **Check for Updates**, **Automatic Updates (Daily)**, **Launch Menu Bar at Login**, **Open Documentation**, and **Quit**. Menu actions call the Rust CLI, so both share update preferences and scheduler behavior. Scripts can set the login preference with **`<App>.app/Contents/MacOS/<cli>-menubar --launch-at-login on|off|status`**.
+This creates `apps/menubar/`, a Swift/AppKit menu bar app with **Check for Updates**, **Automatic Updates (Daily)**, **Launch Menu Bar at Login**, **Open Documentation** and **Quit**. Its update actions run the Rust CLI, so both share one updater and one set of preferences. Scripts can set the login preference with `<App>.app/Contents/MacOS/<cli>-menubar --launch-at-login on|off|status`.
 
-The direct release config also enables a **cargo-dist post-announce job** defined in .github/workflows/publish-menubar.yml. It builds and signs Apple Silicon and Intel Swift apps, bundles each with a matching Rust CLI in a checksummed macOS tarball, and attaches those artifacts to the existing GitHub Release. The generated main release workflow remains managed by **dist generate**.
+**Layout.** The installer puts the app in `~/Applications` with the CLI inside it, and links `~/.local/bin/<cli>` to that copy. The app and the CLI are always the same version and are replaced together. Linux and Windows get the plain CLI.
 
-The website installer checks the archive SHA-256 checksum and app signature, then installs both CLI and app together in a user-writable location. Subsequent manual and scheduled CLI upgrades replace both and **reopen the menu bar app if it was running**.
+**Signing.** macOS ties permissions such as microphone access to an app's signature, and an ad-hoc signature changes with every build. So every release is signed with one self-signed certificate that never changes. Create it once per project, before the first release, and commit the result:
 
-Ad-hoc signing follows the Zodex pattern: a normal curl/tar install does not carry Finder quarantine metadata, avoiding the usual downloaded-app prompt. However, **ad-hoc signing is not Developer ID notarization**. A manually downloaded app may still trigger Gatekeeper. No macOS security settings are disabled.
+```bash
+just signing-provision
+```
+
+The public certificate is committed. The private key is stored as the `MACOS_SIGNING_KEY_BASE64` GitHub Actions secret and in your login Keychain as `<owner>/<repo> release signing key`. **Never replace or lose this key:** every user would have to grant every permission again, and installed apps would refuse the update. The installer accepts only this certificate. Local builds (`just menubar-build`) are ad-hoc signed and only for development.
+
+**Releasing.** Pushing a tag starts `release-macos.yml`, which publishes both Mac downloads as `<cli>_darwin_<arch>.tar.gz`. It is separate from `release.yml`, so other platforms never wait for a Mac runner. Until the Mac download is out, Mac users stay on the version they have. If GitHub has no Mac runner, publish the pushed tag from your Mac with the same script and key:
+
+```bash
+just release-mac 1.2.3
+```
+
+It stops the waiting run and never replaces a published download.
+
+**This is not notarization.** curl and tar add no quarantine mark, so the installer path avoids the usual Gatekeeper prompt. An app downloaded in a browser may still be blocked. Never change Gatekeeper settings or strip quarantine marks.
 
 Without the optional flag, generated projects contain **no Swift source, app release job, or bundled installer**. Running **just bootstrap-clean** removes unused app template files along with the other Bootstrap machinery; opted-in app runtime sources and workflow files are retained.
 
@@ -186,14 +197,13 @@ just check
 ```
 
 Cleanup removes `scripts/bootstrap.py`, its now-obsolete CI syntax-check step,
-the one-time Vercel provisioning script,
+the one-time Vercel and signing provisioning scripts,
 license fixtures, generated-project Bootstrap tests, temporary distribution
-templates, and the Bootstrap Justfile recipes. Provision Vercel **before**
-cleanup. It preserves Cargo sources, normal `just` commands, `cargo-dist`
+templates, and the Bootstrap Justfile recipes. Provision Vercel and,
+for a menu bar app, signing **before** cleanup. It preserves Cargo sources, normal `just` commands, `cargo-dist`
 settings, docs, release workflow, and all runtime code and installers required
 by the chosen distribution method.
-Bootstrap also synchronizes the selected `--rust-version` with GitHub CI;
-run `just check` after cleanup and verify the generated CI workflow succeeds.
+Run `just check` after cleanup and verify the generated CI workflow succeeds.
 
 ## Release
 
@@ -215,7 +225,7 @@ For the full checklist, see the [release skill](.agents/skills/release/SKILL.md)
 
 ```text
 Cargo.toml, Cargo.lock       Rust package and locked dependencies
-rust-toolchain.toml          Pinned Rust version
+rust-toolchain.toml          Rust channel (latest stable)
 src/                         CLI, command dispatch, and implementation
 tests/                       Integration tests
 Justfile                     Development, docs, build, and release commands

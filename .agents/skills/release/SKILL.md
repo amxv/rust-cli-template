@@ -115,15 +115,25 @@ Treat crates.io publication as a separate publication channel with its own authe
 
 ## Optional Swift macOS menu bar release
 
-For direct projects containing apps/menubar, dist-workspace.toml must retain
-the custom post-announce job pointing to .github/workflows/publish-menubar.yml.
-The latter publishes two ad-hoc-signed Swift .app + Rust CLI archives and
-matching checksum sidecars after cargo-dist creates the release. The website's
-macOS install.sh should download this paired archive, install it with no
-quarantine metadata, verify its signature and relaunch the app if previously
-running. Check both architecture assets and use dist generate --check; do not
-hand-edit the generated main release.yml. Without the flag, none of these app
-artifacts/jobs should exist.
+Projects with `apps/menubar` publish their Mac app from `.github/workflows/release-macos.yml`, which waits for
+the GitHub Release and then runs `scripts/release-mac.sh`. Before the first release, check that
+`apps/menubar/signing/release.pem` is committed and that `docs/public/install.sh` has a `certificate` value. If
+not, run `just signing-provision`, commit both files and deploy the site.
+
+**If no Mac runner has started about 10 minutes after the release appeared**, tell the user and offer to publish
+from their Mac. When they agree, run this on the Mac that has the signing key:
+
+```bash
+just release-mac ${VERSION}
+```
+
+It builds the pushed tag, signs it with the same key, tests the installer, stops the waiting run and publishes.
+The Rust build runs on that Mac. If the project builds on boatparty instead, cross-compile the CLI there from the
+same tag, fetch it as `<cli>-arm64` and `<cli>-amd64` into one folder, and add `--cli-dir FOLDER`.
+Never build a Mac download by hand, replace a published one, or create a new certificate.
+
+Afterwards the release must have `<cli>_darwin_arm64.tar.gz`, `<cli>_darwin_amd64.tar.gz` and a `.sha256` for each.
+Without `apps/menubar`, expect none of this.
 
 ## 6. Commit and push release preparation
 

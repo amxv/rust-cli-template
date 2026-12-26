@@ -9,7 +9,7 @@ private let docsAddress = "__SITE__/docs/"
 private let versionKey = "AppReleaseVersion"
 
 private func cliURL() -> URL {
-    Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent(command)
+    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(command)")
 }
 
 private var launchesAtLogin: Bool { SMAppService.mainApp.status == .enabled }
@@ -242,10 +242,10 @@ if CommandLine.arguments.contains("--version") {
 }
 if CommandLine.arguments.contains("--check") {
     guard FileManager.default.isExecutableFile(atPath: cliURL().path) else {
-        fputs("Companion CLI is missing next to the app\n", stderr)
+        fputs("The CLI is missing from the app\n", stderr)
         exit(1)
     }
-    print("Swift menu bar bundle and companion CLI are ready")
+    print("The menu bar app and its CLI are ready")
     exit(0)
 }
 
