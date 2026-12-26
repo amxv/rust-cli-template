@@ -15,9 +15,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROSE_FILES = (
-    "README.md", "AGENTS.md", "CONTRIBUTORS.md",
+    "README.md", "GUIDE.md", "AGENTS.md",
     "docs/src/pages/index.astro", "docs/src/pages/docs/index.astro",
-    "docs/src/content/docs/quickstart.md", "docs/src/content/docs/changelog.md",
+    "docs/src/content/docs/install.md", "docs/src/content/docs/changelog.md",
 )
 
 
@@ -30,7 +30,7 @@ def copy_repo(destination: Path) -> Path:
 
 
 def run(repo: Path, *command: str) -> str:
-    env = dict(os.environ, CARGO_NET_OFFLINE="true")
+    env = dict(os.environ, CARGO_NET_OFFLINE="true", LICENSE_AUTHOR="Template test", LICENSE_YEAR="2026")
     p = subprocess.run(command, cwd=repo, text=True, capture_output=True, env=env, check=False)
     if p.returncode:
         raise AssertionError(f"{' '.join(command)} failed ({p.returncode}):\n{p.stdout}\n{p.stderr}")
@@ -67,6 +67,12 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('"name": "spark"', (self.repo / "docs/src/data/docs.ts").read_text())
         self.assertIn('"repoUrl": "https://github.com/example/spark"', (self.repo / "docs/src/data/docs.ts").read_text())
         self.assertIn("https://spark.example.com", (self.repo / "docs/astro.config.mjs").read_text())
+        self.assertIn("npm install -g @example/spark" if distribution == "npm"
+                      else "curl -fsSL https://spark.example.com/install.sh | sh",
+                      (self.repo / "docs/src/data/docs.ts").read_text())
+        license_text = (self.repo / "LICENSE").read_text()
+        self.assertIn("Copyright 2026 Template test\n", license_text)
+        self.assertNotIn("amxv", license_text, "a new project must not name the template's author")
         self.assertIn("@example/spark-docs", (self.repo / "docs/package.json").read_text())
         vercel = json.loads((self.repo / "docs/vercel.json").read_text())
         self.assertIs(vercel["git"]["deploymentEnabled"], False)

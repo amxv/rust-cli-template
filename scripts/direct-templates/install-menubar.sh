@@ -19,11 +19,10 @@ case "$(uname -s)" in
   Linux) mac=0 ;;
   *) die 'On Windows use __SITE__/install.ps1' ;;
 esac
-case "$(uname -m)" in
-  arm64|aarch64) arch=arm64 ;;
-  x86_64|amd64) arch=amd64 ;;
-  *) die 'Unsupported CPU architecture' ;;
-esac
+# uname -m says x86_64 in a Rosetta terminal, so ask for the chip itself.
+if [ "$mac" = 1 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  die 'This needs a Mac with Apple silicon'
+fi
 for tool in curl awk; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
 link_dir=${CLI_INSTALL_DIR:-"$HOME/.local/bin"}
 case "$link_dir" in /*) ;; *) die 'CLI_INSTALL_DIR must be absolute' ;; esac
@@ -77,7 +76,7 @@ else
 fi
 [ ! -L "$app_dest" ] || die "Refusing to replace the symlink $app_dest"
 
-asset="${binary}_darwin_${arch}.tar.gz"
+asset="${binary}_darwin_arm64.tar.gz"
 has_download() {
   code=$(curl --proto '=https' --tlsv1.2 -sSIL --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' \
     "$repo/releases/download/v$1/$asset") || die 'Cannot reach GitHub'

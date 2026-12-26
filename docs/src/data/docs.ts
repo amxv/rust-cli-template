@@ -1,12 +1,11 @@
-// Bootstrap edits only this identity block; prose pages remain project-owned.
+// Bootstrap edits only this block. Everything below it is yours to change.
 const generatedIdentity = {
   name: "mycli",
-  strapline: "A Rust CLI ready to ship",
-  description:
-    "Documentation for mycli, a Rust command-line starter with tests, dist-powered releases, npm installation, and an isolated docs site.",
+  strapline: "A Rust command-line tool",
+  description: "A Rust command-line tool",
   repoUrl: "https://github.com/amxv/rust-cli-template",
-  footerText: "A Rust CLI with build, release, installer, and documentation plumbing ready from the first commit.",
-  distributionText: "GitHub Releases and npm packages are driven by dist."
+  footerText: "A Rust command-line tool",
+  installCommand: "npm install -g mycli"
 } as const;
 
 export const siteConfig = {
@@ -14,6 +13,7 @@ export const siteConfig = {
   strapline: generatedIdentity.strapline,
   description: generatedIdentity.description,
   repoUrl: generatedIdentity.repoUrl,
+  installCommand: generatedIdentity.installCommand,
   accentColor: "#b7410e",
   accentColorDark: "#f28c52",
   footerSections: [
@@ -22,8 +22,8 @@ export const siteConfig = {
       text: generatedIdentity.footerText
     },
     {
-      title: "Distribution",
-      text: generatedIdentity.distributionText
+      title: "Install",
+      text: generatedIdentity.installCommand
     },
     {
       title: "Repository",
@@ -34,7 +34,8 @@ export const siteConfig = {
   ]
 } as const;
 
-export const docCategories = ["Start", "Development", "Distribution", "Reference"] as const;
+// Every docs page names one of these as its category.
+export const docCategories = ["Start", "Reference"] as const;
 
 export const primaryNav = [
   { href: "/docs", label: "Docs" },

@@ -5,6 +5,10 @@ cli='__CLI__'
 repo='https://github.com/__OWNER__/__REPO__'
 mode=${1:-install}
 case "$mode" in install|upgrade|--check) ;; *) echo 'Usage: install.sh [upgrade|--check]' >&2; exit 2;; esac
+# uname -m says x86_64 in a Rosetta terminal, so ask for the chip itself.
+if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  echo "$cli needs a Mac with Apple silicon" >&2; exit 1
+fi
 for command in curl sh; do command -v "$command" >/dev/null 2>&1 || { echo "$command is required" >&2; exit 1; }; done
 if [ "$mode" = --check ]; then
   printf 'Installed: '

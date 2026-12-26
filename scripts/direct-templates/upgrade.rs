@@ -59,8 +59,7 @@ fn latest_version() -> Result<String> {
 
 /// Mac apps are published on their own, so a release can be out for other systems first.
 fn mac_download_ready(version: &str) -> Result<bool> {
-    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
-    let url = format!("https://github.com/__OWNER__/__REPO__/releases/download/v{version}/__BINARY___darwin_{arch}.tar.gz");
+    let url = format!("https://github.com/__OWNER__/__REPO__/releases/download/v{version}/__BINARY___darwin_arm64.tar.gz");
     let output = Command::new("curl")
         .args(["--proto", "=https", "--tlsv1.2", "-sSIL", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_code}"])
         .arg(url)

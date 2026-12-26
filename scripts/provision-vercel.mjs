@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const keychainService = 'amxv vercel bootstrap token';
+const keychainService = 'vercel bootstrap token';
 const templateNames = new Set(['amxv/go-cli-template', 'amxv/rust-cli-template']);
 
 export function readLinkedProject(projectRoot) {

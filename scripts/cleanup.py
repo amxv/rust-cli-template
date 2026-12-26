@@ -44,7 +44,7 @@ def main() -> None:
     ci_workflow.write_text(ci_source.replace(bootstrap_check, "", 1))
 
     for relative in [
-        "scripts/bootstrap.py", "scripts/cleanup.py", "scripts/test_bootstrap.py",
+        "scripts/README.md", "scripts/bootstrap.py", "scripts/cleanup.py", "scripts/test_bootstrap.py",
         "scripts/provision-vercel.mjs", "scripts/provision-vercel.test.mjs",
         "scripts/provision-signing.mjs", "scripts/provision-signing.test.mjs",
         "scripts/mac-release.test.mjs",

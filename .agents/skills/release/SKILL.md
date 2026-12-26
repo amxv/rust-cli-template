@@ -128,11 +128,11 @@ just release-mac ${VERSION}
 ```
 
 It builds the pushed tag, signs it with the same key, tests the installer, stops the waiting run and publishes.
-The Rust build runs on that Mac. If the project builds on boatparty instead, cross-compile the CLI there from the
-same tag, fetch it as `<cli>-arm64` and `<cli>-amd64` into one folder, and add `--cli-dir FOLDER`.
+It compiles the Rust code on that Mac. To use a CLI binary built on another machine from the same
+tag, add `--cli FILE`.
 Never build a Mac download by hand, replace a published one, or create a new certificate.
 
-Afterwards the release must have `<cli>_darwin_arm64.tar.gz`, `<cli>_darwin_amd64.tar.gz` and a `.sha256` for each.
+Afterwards the release must have `<cli>_darwin_arm64.tar.gz` and its `.sha256`.
 Without `apps/menubar`, expect none of this.
 
 ## 6. Commit and push release preparation

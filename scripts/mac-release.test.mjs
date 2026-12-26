@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rust = fs.existsSync(path.join(root, 'Cargo.toml'));
-const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
 
 // gh and security, reduced to what the scripts use. State lives in $FAKE_STATE.
 const fake = `#!/usr/bin/env node
@@ -71,7 +70,7 @@ else if (output !== '/dev/null') fs.copyFileSync(local, output);
 `;
 
 test('a Mac app keeps one identity from CI release to local release to upgrade', {
-  skip: process.platform !== 'darwin', timeout: 1_200_000
+  skip: process.platform !== 'darwin' || process.arch !== 'arm64', timeout: 1_200_000
 }, (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-release-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -136,8 +135,7 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   };
   const log = () => fs.existsSync(path.join(state, 'log')) ? fs.readFileSync(path.join(state, 'log'), 'utf8') : '';
   const script = 'scripts/release-mac.sh';
-  const uploads = ['arm64', 'amd64'].map((name) =>
-    'upload spark_darwin_' + name + '.tar.gz.sha256\nupload spark_darwin_' + name + '.tar.gz\n').join('');
+  const uploads = 'upload spark_darwin_arm64.tar.gz.sha256\nupload spark_darwin_arm64.tar.gz\n';
 
   // 0.1.0 from CI
   release('0.1.0');
@@ -147,7 +145,7 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   const published = run(script, ['v0.1.0'], { GITHUB_ACTIONS: 'true', MACOS_SIGNING_KEY_BASE64: secret });
   assert.ok(!published.includes(secret));
   assert.equal(log(), uploads);
-  assert.match(run(script, ['0.1.0']), /already has its Mac downloads/);
+  assert.match(run(script, ['0.1.0']), /already has its Mac download/);
   assert.equal(log(), uploads, 'published downloads must never be replaced');
 
   // Install
@@ -186,8 +184,16 @@ test('a Mac app keeps one identity from CI release to local release to upgrade',
   assert.equal(requirement(), first, 'macOS must see the upgrade as the same app');
   assert.deepEqual(fs.readdirSync(path.join(home, 'Applications')), ['Spark.app']);
 
+  // An Intel Mac gets a clear answer and keeps what it has
+  const intel = path.join(base, 'intel');
+  fs.mkdirSync(intel);
+  fs.writeFileSync(path.join(intel, 'sysctl'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const onIntel = upgrade('0.2.0', { PATH: intel + ':' + env.PATH });
+  assert.notEqual(onIntel.status, 0);
+  assert.match(onIntel.stderr, /needs a Mac with Apple silicon/);
+
   // Refused downloads leave 0.2.0 in place
-  const asset = 'spark_darwin_' + arch + '.tar.gz';
+  const asset = 'spark_darwin_arm64.tar.gz';
   const bad = path.join(state, 'v0.3.0');
   fs.mkdirSync(bad);
   const work = path.join(base, 'forged');

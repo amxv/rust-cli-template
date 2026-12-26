@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes the Mac download of a release.
-#   scripts/release-mac.sh X.Y.Z [--cli-dir DIR]
+# Builds, signs and publishes the Mac download of a release, for Apple silicon.
+#   scripts/release-mac.sh X.Y.Z [--cli FILE]
 # GitHub Actions runs it on a Mac runner. Run it on your own Mac when no runner is available: it signs
 # with the same key, from the login Keychain. It builds the pushed tag, never the working tree, and
 # never replaces a Mac download that is already published.
-# --cli-dir uses CLI binaries built elsewhere from the same tag: DIR/__CLI__-arm64 and DIR/__CLI__-amd64.
+# --cli uses a CLI binary built elsewhere from the same tag.
 set -euo pipefail
 
 repo='__OWNER__/__REPO__'
@@ -16,29 +16,25 @@ say() { echo "release-mac: $*"; }
 
 version="${1:-}"
 version="${version#v}"
-cli_dir=''
+prebuilt=''
 case "$#:${2:-}" in
   1:) ;;
-  3:--cli-dir) cli_dir="$(cd "$3" && pwd)" ;;
+  3:--cli) prebuilt="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")" ;;
   *) sed -n '2,3p' "$0" >&2; exit 2 ;;
 esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "expected a version like 1.2.3"
 [[ "$(uname -s)" == Darwin ]] || die "this needs a Mac"
 tag="v$version"
 cd "$(dirname "$0")/.."
-archives=("${cli}_darwin_arm64.tar.gz" "${cli}_darwin_amd64.tar.gz")
+archive="${cli}_darwin_arm64.tar.gz"
 
-published() { # prints the names of the assets already on the release
-  gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name'
+published() {
+  local names
+  names="$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')" ||
+    die "there is no $tag release yet; the other platforms' build creates it"
+  grep -Fxq "$archive" <<<"$names"
 }
-complete() {
-  local names archive
-  names="$(published)" || die "there is no $tag release yet; the other platforms' build creates it"
-  for archive in "${archives[@]}"; do
-    grep -Fxq "$archive" <<<"$names" || return 1
-  done
-}
-if complete; then say "$tag already has its Mac downloads"; exit 0; fi
+if published; then say "$tag already has its Mac download"; exit 0; fi
 
 temporary="$(mktemp -d)"
 work="$temporary/source"
@@ -71,24 +67,21 @@ grep -Fxq "certificate='$leaf'" "$work/docs/public/install.sh" || die "install.s
 
 out="$temporary/out"
 mkdir "$out"
-for arch in arm64 amd64; do
-  stage="$temporary/$arch"
-  mkdir "$stage"
-  if [[ -n "$cli_dir" ]]; then
-    cp "$cli_dir/$cli-$arch" "$stage/$cli"
-  else
-    "$work/apps/menubar/build-cli.sh" "$stage/$cli" "$arch" "$version"
-  fi
-  MACOS_SIGNING_KEY="$key" "$work/apps/menubar/build.sh" "$stage/$app" "$arch" "$version" "$stage/$cli"
-  if LC_ALL=C grep -raFq -e "$HOME/" -e "$work/" "$stage/$app"; then
-    die "the $arch build contains a path from this computer"
-  fi
-  cp "$work/LICENSE" "$stage/LICENSE"
-  archive="${cli}_darwin_$arch.tar.gz"
-  COPYFILE_DISABLE=1 tar --uid 0 --gid 0 -czf "$out/$archive" -C "$stage" "$app" LICENSE
-  (cd "$out" && shasum -a 256 "$archive" | awk '{ print $1 }' >"$archive.sha256")
-done
+stage="$temporary/stage"
+mkdir "$stage"
+if [[ -n "$prebuilt" ]]; then
+  cp "$prebuilt" "$stage/$cli"
+else
+  "$work/apps/menubar/build-cli.sh" "$stage/$cli" "$version"
+fi
+MACOS_SIGNING_KEY="$key" "$work/apps/menubar/build.sh" "$stage/$app" "$version" "$stage/$cli"
 rm -f "$key"
+if LC_ALL=C grep -raFq -e "$HOME/" -e "$work/" "$stage/$app"; then
+  die "the build contains a path from this computer"
+fi
+cp "$work/LICENSE" "$stage/LICENSE"
+COPYFILE_DISABLE=1 tar --uid 0 --gid 0 -czf "$out/$archive" -C "$stage" "$app" LICENSE
+(cd "$out" && shasum -a 256 "$archive" | awk '{ print $1 }' >"$archive.sha256")
 
 # Install the result the way a user would, in a throwaway home.
 home="$temporary/home"
@@ -111,25 +104,20 @@ if [[ -z "${GITHUB_ACTIONS:-}" ]]; then
     die "GitHub Actions run $run did not stop; nothing was published"
   done
 fi
-if complete; then say "$tag got its Mac downloads in the meantime; nothing was replaced"; exit 0; fi
-names="$(published)"
-for archive in "${archives[@]}"; do
-  ! grep -Fxq "$archive" <<<"$names" || continue
-  # The checksum goes first, so an archive that is there can always be installed.
-  gh release upload "$tag" "$out/$archive.sha256" --repo "$repo" --clobber
-  gh release upload "$tag" "$out/$archive" --repo "$repo"
-done
+if published; then say "$tag got its Mac download in the meantime; nothing was replaced"; exit 0; fi
+# The checksum goes first, so an archive that is there can always be installed.
+gh release upload "$tag" "$out/$archive.sha256" --repo "$repo" --clobber
+gh release upload "$tag" "$out/$archive" --repo "$repo"
+
 # GitHub can answer "not found" for a while after an upload. Finish when users can download it.
-for archive in "${archives[@]}"; do
-  url="https://github.com/$repo/releases/download/$tag/$archive"
-  for _ in {1..40}; do
-    if curl --proto '=https' -fsSIL -o /dev/null "$url" 2>/dev/null &&
-      [[ "$(curl --proto '=https' -fsSL "$url.sha256" 2>/dev/null)" == "$(gh release view "$tag" --repo "$repo" --json assets \
-        --jq ".assets[] | select(.name == \"$archive\") | .digest" | sed 's/^sha256://')" ]]; then
-      continue 2
-    fi
-    sleep 5
-  done
-  die "$archive is uploaded, but GitHub does not serve it with a matching checksum; check $url"
+url="https://github.com/$repo/releases/download/$tag/$archive"
+for _ in {1..40}; do
+  if curl --proto '=https' -fsSIL -o /dev/null "$url" 2>/dev/null &&
+    [[ "$(curl --proto '=https' -fsSL "$url.sha256" 2>/dev/null)" == "$(gh release view "$tag" --repo "$repo" --json assets \
+      --jq ".assets[] | select(.name == \"$archive\") | .digest" | sed 's/^sha256://')" ]]; then
+    say "published the Mac download of $tag"
+    exit 0
+  fi
+  sleep 5
 done
-say "published the Mac downloads of $tag"
+die "$archive is uploaded, but GitHub does not serve it with a matching checksum; check $url"
