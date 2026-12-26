@@ -83,7 +83,7 @@ dist generate
 
 The generated `.github/workflows/release.yml` should match the committed dist configuration.
 
-When npm publishing is configured, confirm the GitHub secret exists without reading its value:
+When npm publishing is configured, `publish-jobs` is `["./publish-npm"]` and `.github/workflows/publish-npm.yml` publishes the package with `scripts/npm-apple-silicon.mjs`. Both files must be committed. Confirm the GitHub secret exists without reading its value:
 
 ```bash
 gh secret list --json name --jq 'any(.[]; .name == "NPM_TOKEN")'
@@ -103,7 +103,7 @@ dist plan
 git diff --check
 ```
 
-`dist plan` must describe the expected platform archives, checksums, and release manifest. For `installers = ["npm"]`, expect an npm package and **no shell/PowerShell installer**. For `installers = ["shell", "powershell"]`, expect those installers and **no npm package or publish job**.
+`dist plan` must describe the expected platform archives, checksums, and release manifest. For `installers = ["npm"]`, expect an npm package and **no shell/PowerShell installer**. The `custom-publish-npm` job in `release.yml` publishes it. For `installers = ["shell", "powershell"]`, expect those installers and **no npm package or publish job**.
 
 If crates.io publishing is enabled in `Cargo.toml` and this release is intended for crates.io too, also run:
 

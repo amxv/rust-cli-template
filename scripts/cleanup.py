@@ -47,7 +47,7 @@ def main() -> None:
         "scripts/README.md", "scripts/bootstrap.py", "scripts/cleanup.py", "scripts/test_bootstrap.py",
         "scripts/provision-vercel.mjs", "scripts/provision-vercel.test.mjs",
         "scripts/provision-signing.mjs", "scripts/provision-signing.test.mjs",
-        "scripts/mac-release.test.mjs",
+        "scripts/mac-release.test.mjs", "scripts/npm-apple-silicon.test.mjs",
     ]:
         (ROOT / relative).unlink(missing_ok=True)
     for relative in ["scripts/licenses", "scripts/direct-templates", "scripts/__pycache__"]:

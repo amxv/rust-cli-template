@@ -11,6 +11,7 @@ For changing the template itself. `just bootstrap-clean` deletes this file from 
 | `licenses/` | The Apache-2.0 text |
 | `provision-vercel.mjs` | `just vercel-provision` |
 | `provision-signing.mjs` | `just signing-provision` |
+| `npm-apple-silicon.mjs` | Used by `.github/workflows/publish-npm.yml`. npm projects keep both files, direct projects lose them |
 | `direct-templates/` | Files that direct projects get: installers, update commands, the Mac app |
 
 ## Rules
@@ -27,7 +28,7 @@ For changing the template itself. `just bootstrap-clean` deletes this file from 
 ```bash
 just check                                                # the starter tool
 python3 -m unittest scripts/test_bootstrap.py             # setup and cleanup; needs dist
-node --test scripts/*.test.mjs                            # tokens, signing and the Mac app release
+node --test scripts/*.test.mjs                            # tokens, signing, the npm installer and the Mac app release
 ```
 
 The Mac release test builds real apps, but uses stand-ins for GitHub and the Keychain. None of the tests in this folder run in CI, so run them yourself.

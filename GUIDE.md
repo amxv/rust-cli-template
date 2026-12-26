@@ -34,6 +34,7 @@ src/lib.rs                   Runs the right command
 src/cli.rs                   The commands and options users see
 src/commands/                What each command does
 tests/                       Tests that run the finished tool
+scripts/                     Release scripts, if the project needs any
 Cargo.toml                   Package name, version and lint rules
 Cargo.lock                   Exact dependency versions
 rust-toolchain.toml          Rust channel: latest stable
@@ -62,7 +63,7 @@ Follow the [release checklist](.agents/skills/release/SKILL.md) to make one. Thi
 
 1. GitHub Actions builds the tool for every platform.
 2. It creates the GitHub Release with the downloads and their checksums.
-3. For npm projects, it then publishes the npm package.
+3. For npm projects, it then [publishes the npm package](#npm).
 4. For projects with a Mac menu bar app, a separate workflow adds [the Mac download](#releasing-it).
 
 | Platform | Built for |
@@ -156,6 +157,10 @@ The certificate is your own, not Apple's, so the app is **not notarized**. Files
 ## npm
 
 `cargo-dist` builds an npm package that installs the right archive for each platform. Its name comes from `npm-scope` and `npm-package` in `dist-workspace.toml`.
+
+`.github/workflows/publish-npm.yml` publishes it once the GitHub Release is out. Unlike `release.yml`, this file is written by hand. It first runs `scripts/npm-apple-silicon.mjs`, which changes how the package's installer recognizes a Mac. Node says a Mac has an Intel chip when Node itself runs under Rosetta, and `cargo-dist` believes it. The changed installer asks the Mac for its chip: Apple silicon gets its download, and a real Intel Mac gets a message.
+
+The script stops the job before anything is published if a new `cargo-dist` version generates an installer it doesn't know. The GitHub Release is already out by then. Fix the script and release a new version.
 
 Releases need the `NPM_TOKEN` GitHub secret. Create an automation or granular token on npm and save it with `gh secret set NPM_TOKEN`. For the first release it needs write access to your whole scope, because the package doesn't exist yet. Check that the name is free before you tag.
 

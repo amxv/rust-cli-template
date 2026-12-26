@@ -1,0 +1,50 @@
+# Publishes the npm package. Called by release.yml, which dist generates. dist's own npm
+# job would publish its package as it is, and that one fails on Apple silicon when Node
+# runs under Rosetta. See scripts/npm-apple-silicon.mjs.
+name: Publish npm
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        description: dist's plan of the release, as JSON
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch npm packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: artifacts-*
+          path: npm/
+          merge-multiple: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Prepare and publish
+        env:
+          PLAN: ${{ inputs.plan }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          packages="$(jq -r '.releases[].artifacts[] | select(endswith("-npm-package.tar.gz"))' <<<"$PLAN")"
+          test -n "$packages"
+          for package in $packages; do
+            work="$(mktemp -d)"
+            tar -xzf "npm/$package" -C "$work"
+            node scripts/npm-apple-silicon.mjs "$work/package"
+            node --check "$work/package/binary.js"
+            tar -czf "$work/package.tgz" -C "$work" package
+            npm publish --access public "$work/package.tgz"
+          done

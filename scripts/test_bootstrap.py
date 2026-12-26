@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+NPM_JOB = (".github/workflows/publish-npm.yml", "scripts/npm-apple-silicon.mjs")
 PROSE_FILES = (
     "README.md", "GUIDE.md", "AGENTS.md",
     "docs/src/pages/index.astro", "docs/src/pages/docs/index.astro",
@@ -122,13 +123,23 @@ class BootstrapTests(unittest.TestCase):
         self.assertFalse((self.repo / "apps/menubar").exists())
         dist = toml(self.repo, "dist-workspace.toml")["dist"]
         self.assertEqual(dist["installers"], ["npm"])
-        self.assertEqual(dist["publish-jobs"], ["npm"])
+        self.assertEqual(dist["publish-jobs"], ["./publish-npm"])
         self.assertEqual(dist["npm-package"], "spark")
+        self.assertEqual(dist["npm-scope"], "@example")
         self.assertFalse((self.repo / "docs/public/install.sh").exists())
         self.assertFalse((self.repo / "src/commands/upgrade.rs").exists())
-        self.assertIn("publish-npm:", (self.repo / ".github/workflows/release.yml").read_text())
+        self.assertIn("uses: ./.github/workflows/publish-npm.yml",
+                      (self.repo / ".github/workflows/release.yml").read_text())
+        run(self.repo, "dist", "generate", "--check")
+        run(self.repo, "node", "--test", "scripts/npm-apple-silicon.test.mjs")
+        for relative in NPM_JOB:
+            for name in ("amxv", "rust-cli-template", "mycli"):
+                self.assertNotIn(name, (self.repo / relative).read_text(), f"{relative} names the template")
         run(self.repo, "cargo", "test", "--locked")
         self.cleanup()
+        for relative in NPM_JOB:
+            self.assertTrue((self.repo / relative).exists(), f"npm releases need {relative}")
+        self.assertFalse((self.repo / "scripts/npm-apple-silicon.test.mjs").exists())
         self.assertFalse((self.repo / "scripts/direct-templates/menubar").exists())
         run(self.repo, "cargo", "check", "--locked")
 
@@ -141,7 +152,11 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(dist["publish-jobs"], [])
         self.assertNotIn("npm-scope", dist)
         self.assertNotIn("npm-package", dist)
-        self.assertNotIn("publish-npm:", (self.repo / ".github/workflows/release.yml").read_text())
+        self.assertNotIn("github-custom-job-permissions", dist)
+        self.assertNotIn("publish-npm", (self.repo / ".github/workflows/release.yml").read_text())
+        for relative in (*NPM_JOB, "scripts/npm-apple-silicon.test.mjs"):
+            self.assertFalse((self.repo / relative).exists(), f"direct projects can't use {relative}")
+        run(self.repo, "dist", "generate", "--check")
         installer = (self.repo / "docs/public/install.sh").read_text()
         self.assertIn("${cli}-installer.sh", installer)
         self.assertIn("cli='spark'", installer)
@@ -180,7 +195,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertFalse([target for target in dist["targets"] if "apple" in target])
         self.assertEqual(dist["installers"], ["shell", "powershell"])
         release = (self.repo / ".github/workflows/release.yml").read_text()
-        self.assertNotIn("publish-npm:", release)
+        self.assertNotIn("publish-npm", release)
+        for relative in NPM_JOB:
+            self.assertFalse((self.repo / relative).exists(), f"direct projects can't use {relative}")
         self.assertNotIn("menubar", release)
         self.assertIn("rust-toolchain@stable", (self.repo / ".github/workflows/release-macos.yml").read_text())
         run(self.repo, "dist", "generate", "--check")

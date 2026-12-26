@@ -5,7 +5,8 @@ members = ["cargo:."]
 cargo-dist-version = "0.32.0"
 ci = ["github"]
 installers = ["npm"]
-publish-jobs = ["npm"]
+publish-jobs = ["./publish-npm"]
+github-custom-job-permissions = { "publish-npm" = { contents = "read" } }
 install-path = "CARGO_HOME"
 npm-scope = "@amxv"
 npm-package = "rust-cli-template"

@@ -27,6 +27,12 @@ TEMPLATE_OWNER = "amxv"
 TEMPLATE_REPO = "rust-cli-template"
 TEMPLATE_CLI = "mycli"
 TEMPLATE_NPM = "@amxv/rust-cli-template"
+# Direct projects have no npm package to publish.
+NPM_FILES = (
+    ".github/workflows/publish-npm.yml",
+    "scripts/npm-apple-silicon.mjs",
+    "scripts/npm-apple-silicon.test.mjs",
+)
 
 LICENSES = {
     "Apache-2.0": ("Apache", "Apache-2.0"),
@@ -311,7 +317,7 @@ def update_dist(new: State) -> None:
     text = DIST_TOML.read_text()
     if new.distribution == "npm":
         text = replace_assignment(text, "installers", '["npm"]', quoted=False)
-        text = replace_assignment(text, "publish-jobs", '["npm"]', quoted=False)
+        text = replace_assignment(text, "publish-jobs", '["./publish-npm"]', quoted=False)
         text = re.sub(r'(?m)^npm-(?:scope|package)\s*=.*\n', "", text)
         value = f'npm-package = "{new.npm_package}"\n'
         if new.npm_scope:
@@ -320,7 +326,7 @@ def update_dist(new: State) -> None:
     else:
         text = replace_assignment(text, "installers", '["shell", "powershell"]', quoted=False)
         text = replace_assignment(text, "publish-jobs", '[]', quoted=False)
-        text = re.sub(r'(?m)^npm-(?:scope|package)\s*=.*\n', "", text)
+        text = re.sub(r'(?m)^(?:npm-(?:scope|package)|github-custom-job-permissions)\s*=.*\n', "", text)
     DIST_TOML.write_text(text)
 
 
@@ -392,6 +398,8 @@ def update_docs_metadata(new: State) -> None:
 def configure_distribution(new: State) -> None:
     if new.distribution != "direct":
         return
+    for relative in NPM_FILES:
+        (ROOT / relative).unlink(missing_ok=True)
     templates = ROOT / "scripts/direct-templates"
     substitutions = {
         "__CLI__": new.cli_name,
