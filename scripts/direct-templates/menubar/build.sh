@@ -43,7 +43,7 @@ if [[ -n "${MACOS_SIGNING_KEY:-}" ]]; then
     tar -xzf "$download/tool.tar.gz" -C "$tools"
   fi
   certificate="$source_dir/signing/release.pem"
-  [[ -f "$certificate" ]] || { echo "No release certificate. Run signing-provision first." >&2; exit 1; }
+  [[ -f "$certificate" ]] || { echo "The release certificate is missing. Never create a new one. See Signing in GUIDE.md." >&2; exit 1; }
   "$rcodesign" sign --pem-file "$MACOS_SIGNING_KEY" --pem-file "$certificate" \
     --binary-identifier "Contents/Helpers/__CLI__:__APP_ID__.cli" "$output" >/dev/null 2>&1 ||
     { echo "rcodesign could not sign $output" >&2; exit 1; }

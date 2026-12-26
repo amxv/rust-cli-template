@@ -129,12 +129,21 @@ Scripts can turn opening at login on or off too:
 
 ### Signing
 
-macOS remembers permissions, such as microphone access, by the app's signature. Without a certificate, the signature changes with every build, and macOS can ask for every permission again after an update. So each project has one certificate that never changes. `just signing-provision` creates it before the first release:
+macOS remembers permissions, such as microphone access, by the app's signature. Without a certificate, the signature changes with every build, and macOS can ask for every permission again after an update. So each project has one certificate that never changes. It was created once, when the project was set up:
 
 - **The public certificate** is in `apps/menubar/signing/release.pem`, and `install.sh` accepts only apps signed with it. Both files are committed, and the website has to serve the new `install.sh` before the first release.
 - **The private key** is the `MACOS_SIGNING_KEY_BASE64` GitHub Actions secret. A copy is in the login Keychain of the Mac that created it, as `<owner>/<repo> release signing key`. It's never printed or committed.
 
-**Never lose or replace this key.** Installed apps would refuse your updates, and users would have to allow every permission again.
+**Never lose or replace either of them.** Installed apps would refuse your updates, and users would have to allow every permission again.
+
+If the certificate, the key or the `certificate` line in `install.sh` is missing, something went wrong. Don't create a new one, and don't release until the original is back:
+
+- Restore `release.pem` and `install.sh` from Git history.
+- Restore the GitHub secret on the Mac that has the key. This doesn't show it:
+
+```bash
+security find-generic-password -s "<owner>/<repo> release signing key" -w | gh secret set MACOS_SIGNING_KEY_BASE64
+```
 
 To try the app locally, run `just menubar-build`. Those builds aren't signed with the certificate, so don't share them.
 
@@ -218,19 +227,16 @@ Create the exact DNS record listed under `recommended.records`, then verify agai
 
 ### The deployment token
 
-`just vercel-provision` uses your Vercel login to create a token that works only for this project. It saves the token as a GitHub secret and the two Vercel IDs as GitHub variables. The token is never printed or committed.
+The website is deployed with a Vercel token that works only for this project. It's the `VERCEL_TOKEN` GitHub secret. The two Vercel IDs are GitHub variables. The token is never printed or committed.
 
-- **Running it again** keeps the existing token. `node scripts/provision-vercel.mjs --rotate` replaces it.
-- **After `just bootstrap-clean`** that script is gone. To replace the token then, create one for the project in your Vercel account settings and save it with `gh secret set VERCEL_TOKEN`.
-- **Revoke the old token** in Vercel after you replace it. Changing the GitHub secret doesn't do that.
-- **If your Vercel login isn't allowed to create tokens,** save a classic full-account token in your Mac's Keychain as `vercel bootstrap token`, or pass it as `VERCEL_BOOTSTRAP_TOKEN`. The script uses it only to create the project's token. It never goes to GitHub.
-- **If the token or IDs are missing,** the workflow fails and tells you what to run.
+- **To replace the token,** create one for the project in your Vercel account settings and save it with `gh secret set VERCEL_TOKEN`. Then revoke the old one in Vercel, because changing the GitHub secret doesn't do that.
+- **If an ID is missing,** run `vercel link` in `docs/`. It writes both to `docs/.vercel/project.json`. Save them with `gh variable set`.
 
 ## GitHub secrets
 
-| Name | Kind | Needed for | Created by |
-| --- | --- | --- | --- |
-| `NPM_TOKEN` | Secret | npm projects | You |
-| `VERCEL_TOKEN` | Secret | The website | `just vercel-provision` |
-| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Variables | The website | `just vercel-provision` |
-| `MACOS_SIGNING_KEY_BASE64` | Secret | The Mac menu bar app | `just signing-provision` |
+| Name | Kind | Needed for |
+| --- | --- | --- |
+| `NPM_TOKEN` | Secret | npm projects |
+| `VERCEL_TOKEN` | Secret | The website |
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Variables | The website |
+| `MACOS_SIGNING_KEY_BASE64` | Secret | The Mac menu bar app; never replace it |

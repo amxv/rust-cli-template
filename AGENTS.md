@@ -38,7 +38,7 @@ just docs-test                 # after changing its deployment
 ## Mac menu bar app (only if `apps/menubar` exists)
 
 - `apps/menubar/build.sh` puts the CLI inside the app (`Contents/Helpers/`) and signs both.
-- `apps/menubar/signing/release.pem` is the public release certificate and `docs/public/install.sh` accepts only that one. Never create a new certificate, change the bundle identifier or sign releases another way. macOS would treat the update as a different app, and users would lose their permissions.
+- `apps/menubar/signing/release.pem` is the public release certificate and `docs/public/install.sh` accepts only that one. Never create a new certificate, change the bundle identifier or sign releases another way. macOS would treat the update as a different app, and users would lose their permissions. If the certificate or its key is missing, stop and tell the user.
 - `scripts/release-mac.sh` is the only way Mac downloads are published, in GitHub Actions and on a Mac.
 - Hardened runtime is off. Turning it on needs entitlements for the microphone and similar access.
 - The app isn't notarized. Never disable Gatekeeper, strip quarantine marks or promise that a browser download opens without a warning.

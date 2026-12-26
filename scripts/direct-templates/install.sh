@@ -22,8 +22,14 @@ if [ "$mode" = upgrade ] && [ -n "${CLI_UPGRADE_TARGET:-}" ]; then
   if [ ! -f "$CLI_UPGRADE_TARGET" ] || [ -L "$CLI_UPGRADE_TARGET" ]; then
     echo 'Upgrade requires a regular installed executable' >&2; exit 1
   fi
-  __CLI_ENV___INSTALL_DIR=$(dirname "$CLI_UPGRADE_TARGET")
-  export __CLI_ENV___INSTALL_DIR
+  # "Unmanaged" puts the command right in its current folder. cargo-dist's INSTALL_DIR settings add
+  # another bin/ to it, and win when both are set.
+  folder=$(dirname "$CLI_UPGRADE_TARGET")
+  unset __CLI_ENV___INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR
+  __CLI_ENV___UNMANAGED_INSTALL=$folder
+  export __CLI_ENV___UNMANAGED_INSTALL
+else
+  folder=''
 fi
 umask 077
 stage=$(mktemp -d "${TMPDIR:-/tmp}/${cli}-install.XXXXXXXX")
@@ -40,3 +46,6 @@ fi
 curl --proto '=https' --tlsv1.2 -fsSL --retry 3 \
   "$repo/releases/latest/download/${cli}-installer.sh" -o "$stage/installer.sh"
 sh "$stage/installer.sh"
+# Older versions of this script upgraded into bin/bin/. Remove that copy and nothing else.
+stray="$folder/bin/$cli"
+if [ "$(basename "$folder")" = bin ] && [ ! -L "$folder/bin" ] && [ -f "$stray" ] && [ ! -L "$stray" ]; then rm -f "$stray"; fi

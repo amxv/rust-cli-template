@@ -116,9 +116,12 @@ Treat crates.io publication as a separate publication channel with its own authe
 ## Optional Swift macOS menu bar release
 
 Projects with `apps/menubar` publish their Mac app from `.github/workflows/release-macos.yml`, which waits for
-the GitHub Release and then runs `scripts/release-mac.sh`. Before the first release, check that
-`apps/menubar/signing/release.pem` is committed and that `docs/public/install.sh` has a `certificate` value. If
-not, run `just signing-provision`, commit both files and deploy the site.
+the GitHub Release and then runs `scripts/release-mac.sh`. Before every release, check that
+`apps/menubar/signing/release.pem` is committed and that `docs/public/install.sh` has a `certificate` value.
+
+**If either is missing, stop and tell the user: something is wrong.** The project got its certificate when it was
+set up. Never create another one, because everyone who has the app would stop getting updates. "Signing" in
+`GUIDE.md` says how to restore it.
 
 **If no Mac runner has started about 10 minutes after the release appeared**, tell the user and offer to publish
 from their Mac. When they agree, run this on the Mac that has the signing key:

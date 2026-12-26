@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$VERCEL_TOKEN" || -z "$VERCEL_ORG_ID" || -z "$VERCEL_PROJECT_ID" ]]; then
-            echo 'Run just vercel-provision after linking docs/ to Vercel to configure the token secret and project variables.' >&2
+            echo 'The VERCEL_TOKEN secret or a Vercel project variable is missing. See "The deployment token" in GUIDE.md.' >&2
             exit 1
           fi
           # Project-scoped tokens can fail broad CLI project-settings queries.

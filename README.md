@@ -103,6 +103,8 @@ just vercel-provision
 
 From then on, every push to `main` that changes `docs/` updates the site.
 
+The second command creates a token that works only for this project and saves it in GitHub. Running it again keeps that token; `node scripts/provision-vercel.mjs --rotate` replaces it. If your Vercel login isn't allowed to create tokens, save a classic full-account token in your Mac's Keychain as `vercel bootstrap token`, or pass it as `VERCEL_BOOTSTRAP_TOKEN`. It's used only for this and never goes to GitHub.
+
 ### 6. Prepare the first release
 
 - **npm:** save your npm token with `gh secret set NPM_TOKEN`.
@@ -116,7 +118,7 @@ just bootstrap-clean
 just check
 ```
 
-This deletes the one-time setup scripts, including `vercel-provision` and `signing-provision`, so finish steps 5 and 6 first. Your code, website, release setup and the guide stay.
+This deletes the one-time setup scripts, including `vercel-provision` and `signing-provision`, so finish steps 5 and 6 first. With a menu bar app, it stops if there is no signing certificate yet. Your code, website, release setup and the guide stay.
 
 ### 8. Release
 

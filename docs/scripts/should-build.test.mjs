@@ -52,7 +52,7 @@ function fixture(t) {
   };
 }
 
-test('Go/Rust source, root metadata and bootstrap scripts do not deploy docs', t => {
+test('Go/Rust source, root metadata and scripts do not deploy docs', t => {
   const f = fixture(t);
   f.commit('internal/gateway.go', 'new router\n');
   assert.equal(f.build(), false);
@@ -60,7 +60,7 @@ test('Go/Rust source, root metadata and bootstrap scripts do not deploy docs', t
   assert.equal(f.build(), false);
   f.commit('VERSION', '0.4.0\n');
   assert.equal(f.build(), false);
-  f.commit('scripts/setup.js', 'bootstrap changed\n');
+  f.commit('scripts/release-mac.sh', 'script changed\n');
   assert.equal(f.build(), false);
   f.commit('README.md', 'root readme changed\n');
   assert.equal(f.build(), false);

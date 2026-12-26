@@ -1,0 +1,59 @@
+name: Template
+
+# Tests the template itself: setup, cleanup, and installing and upgrading a project made from it.
+# bootstrap-clean deletes this workflow from new projects.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: template-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.repository == 'amxv/rust-cli-template'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install the dist version that dist-workspace.toml names
+        run: |
+          version="$(sed -n 's/^cargo-dist-version = "\(.*\)"/\1/p' dist-workspace.toml)"
+          release="https://github.com/axodotdev/cargo-dist/releases/download/v$version"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            powershell -ExecutionPolicy Bypass -c "irm $release/cargo-dist-installer.ps1 | iex"
+          else
+            curl --proto '=https' --tlsv1.2 -LsSf "$release/cargo-dist-installer.sh" | sh
+          fi
+
+      - name: Setup and cleanup
+        if: runner.os == 'Linux'
+        run: python3 -m unittest scripts/test_bootstrap.py
+
+      - name: Installers, signing, tokens and the Mac app release
+        run: node --test scripts/*.test.mjs

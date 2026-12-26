@@ -54,9 +54,6 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
-      - name: Check bootstrap script syntax
-        run: python3 -m py_compile scripts/bootstrap.py
-
       - name: Format
         run: cargo fmt --all -- --check
 

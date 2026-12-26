@@ -9,7 +9,7 @@ app='__APP_NAME__.app'
 app_exec='__APP_EXEC__'
 app_id='__APP_ID__'
 repo='https://github.com/__OWNER__/__REPO__'
-# SHA-1 of the release certificate. signing-provision writes it here.
+# SHA-1 of the release certificate. It must never change.
 certificate=''
 action=${1:-install}
 die() { echo "$cli: $*" >&2; exit 1; }
@@ -55,11 +55,20 @@ if [ "$mac" = 0 ]; then
   if [ "$action" = install ] && [ -e "$target" ]; then die "Already installed. Run '$cli upgrade' instead."; fi
   if [ "$action" = upgrade ] && [ ! -f "$target" ]; then die "No installed CLI at $target"; fi
   if [ -n "$version" ]; then base="$repo/releases/download/v$version"; else base="$repo/releases/latest/download"; fi
-  # cargo-dist's own installer verifies the archive.
+  # cargo-dist's own installer verifies the archive. "Unmanaged" puts the command right in this folder.
+  # The INSTALL_DIR settings add another bin/ to it, and win when both are set.
   curl --proto '=https' --tlsv1.2 -fsSL --retry 3 "$base/$cli-installer.sh" -o "$stage/installer.sh"
-  __CLI_ENV___INSTALL_DIR=$(dirname "$target")
-  export __CLI_ENV___INSTALL_DIR
+  folder=$(dirname "$target")
+  mkdir -p "$folder"
+  unset __CLI_ENV___INSTALL_DIR CARGO_DIST_FORCE_INSTALL_DIR
+  __CLI_ENV___UNMANAGED_INSTALL=$folder
+  export __CLI_ENV___UNMANAGED_INSTALL
   sh "$stage/installer.sh"
+  # Older versions of this script upgraded into bin/bin/. Remove that copy and nothing else.
+  stray="$folder/bin/$cli"
+  if [ "$action" = upgrade ] && [ "$(basename "$folder")" = bin ] && [ ! -L "$folder/bin" ] &&
+    [ -f "$stray" ] && [ ! -L "$stray" ]; then rm -f "$stray"; fi
+  case ":$PATH:" in *":$folder:"*) ;; *) printf 'Add %s to your PATH to run %s\n' "$folder" "$cli" ;; esac
   exit 0
 fi
 

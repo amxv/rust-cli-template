@@ -16,6 +16,9 @@ def main() -> None:
         package = tomllib.load(file)["package"]
     if package.get("repository") == "https://github.com/amxv/rust-cli-template" and package["name"] == "mycli":
         raise SystemExit("Refusing to clean the canonical Rust CLI template. Bootstrap a project first.")
+    # Afterwards the project's own instructions treat a missing certificate as a loss, never as a step to do.
+    if (ROOT / "apps/menubar").exists() and not (ROOT / "apps/menubar/signing/release.pem").is_file():
+        raise SystemExit("The Mac app has no signing certificate yet. Run 'just signing-provision' first; cleanup removes it.")
 
     justfile = ROOT / "Justfile"
     source = justfile.read_text()
@@ -29,25 +32,14 @@ def main() -> None:
         raise SystemExit("Could not find the bootstrap and bootstrap-clean recipes in Justfile")
 
     updated = updated.replace("\nsigning-provision:\n    node scripts/provision-signing.mjs\n", "")
-
-    # The source template checks its bootstrap script in CI. Generated projects
-    # must not try to check a script that bootstrap-clean has just deleted.
-    ci_workflow = ROOT / ".github/workflows/ci.yml"
-    ci_source = ci_workflow.read_text()
-    bootstrap_check = (
-        "      - name: Check bootstrap script syntax\n"
-        "        run: python3 -m py_compile scripts/bootstrap.py\n\n"
-    )
-    if ci_source.count(bootstrap_check) != 1:
-        raise SystemExit("Could not find the one-time bootstrap CI step")
     justfile.write_text(updated)
-    ci_workflow.write_text(ci_source.replace(bootstrap_check, "", 1))
 
     for relative in [
+        ".github/workflows/template.yml",
         "scripts/README.md", "scripts/bootstrap.py", "scripts/cleanup.py", "scripts/test_bootstrap.py",
         "scripts/provision-vercel.mjs", "scripts/provision-vercel.test.mjs",
         "scripts/provision-signing.mjs", "scripts/provision-signing.test.mjs",
-        "scripts/mac-release.test.mjs", "scripts/npm-apple-silicon.test.mjs",
+        "scripts/mac-release.test.mjs", "scripts/installers.test.mjs", "scripts/npm-apple-silicon.test.mjs",
     ]:
         (ROOT / relative).unlink(missing_ok=True)
     for relative in ["scripts/licenses", "scripts/direct-templates", "scripts/__pycache__"]:

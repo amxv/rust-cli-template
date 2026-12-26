@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,7 @@ def copy_repo(destination: Path) -> Path:
 
 
 def run(repo: Path, *command: str) -> str:
-    env = dict(os.environ, CARGO_NET_OFFLINE="true", LICENSE_AUTHOR="Template test", LICENSE_YEAR="2026")
+    env = dict(os.environ, LICENSE_AUTHOR="Template test", LICENSE_YEAR="2026")
     p = subprocess.run(command, cwd=repo, text=True, capture_output=True, env=env, check=False)
     if p.returncode:
         raise AssertionError(f"{' '.join(command)} failed ({p.returncode}):\n{p.stdout}\n{p.stderr}")
@@ -41,6 +42,37 @@ def run(repo: Path, *command: str) -> str:
 def toml(repo: Path, filename: str) -> dict:
     with (repo / filename).open("rb") as f:
         return tomllib.load(f)
+
+
+def project_files(repo: Path) -> set[str]:
+    skipped = {".git", "target", "node_modules", "__pycache__"}
+    paths = (path.relative_to(repo) for path in repo.rglob("*") if path.is_file())
+    return {path.as_posix() for path in paths if not skipped & set(path.parts)}
+
+
+def recipes(repo: Path) -> set[str]:
+    return set(re.findall(r"(?m)^([a-z][a-z-]*)(?: [^:\n]*)?:(?!=)", (repo / "Justfile").read_text()))
+
+
+def leftovers(repo: Path, files: set[str], removed_recipes: set[str]) -> list[str]:
+    """Lines that name a file or recipe that is gone. `files` are the project's files before cleanup."""
+    kept = project_files(repo)
+    kept_names = {Path(path).name for path in kept}
+    names = files - kept
+    # "scripts" alone is an ordinary word, so only folders inside another one count.
+    names |= {parent.as_posix() for path in names for parent in Path(path).parents
+              if len(parent.parts) > 1 and not (repo / parent).exists()}
+    # Text often names a script without its folder.
+    names |= {Path(path).name for path in names if path.startswith("scripts/") and path.count("/") == 1 and "." in path} - kept_names
+    patterns = [rf"(?<![\w-]){re.escape(name)}(?![\w-])" for name in names]
+    patterns += [rf"(?<![\w-]){name}(?![\w-])" if "-" in name else rf"\bjust {name}(?![\w-])" for name in removed_recipes]
+    pattern = re.compile("|".join(patterns))
+    found = []
+    for path in sorted(kept - {"README.md"}):  # Projects write their own README.
+        for number, line in enumerate((repo / path).read_text(errors="replace").splitlines(), 1):
+            if pattern.search(line):
+                found.append(f"{path}:{number}: {line.strip()}")
+    return found
 
 
 class BootstrapTests(unittest.TestCase):
@@ -89,7 +121,11 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("rust-version", (self.repo / "Cargo.toml").read_text())
 
     def cleanup(self) -> None:
+        files, all_recipes = project_files(self.repo), recipes(self.repo)
         run(self.repo, "just", "bootstrap-clean")
+        removed_recipes = all_recipes - recipes(self.repo)
+        self.assertIn("vercel-provision", removed_recipes)
+        self.assertEqual(leftovers(self.repo, files, removed_recipes), [], "these lines name something cleanup removed")
         self.assertFalse((self.repo / "scripts/provision-vercel.mjs").exists())
         self.assertTrue((self.repo / ".github/workflows/docs.yml").exists(),
                         "Bootstrap cleanup must retain docs-only production deployment workflow")
@@ -102,9 +138,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("bootstrap *args:", (self.repo / "Justfile").read_text())
         self.assertNotIn("bootstrap-clean:", (self.repo / "Justfile").read_text())
         self.assertNotIn("vercel-provision:", (self.repo / "Justfile").read_text())
-        ci = (self.repo / ".github/workflows/ci.yml").read_text()
-        self.assertNotIn("Check bootstrap script syntax", ci)
-        self.assertNotIn("scripts/bootstrap.py", ci)
+        self.assertFalse((self.repo / ".github/workflows/template.yml").exists())
 
     def test_just_bootstrap_preserves_quoted_arguments(self) -> None:
         run(self.repo, "just", "bootstrap", "--cli-name", "spark",
@@ -205,6 +239,17 @@ class BootstrapTests(unittest.TestCase):
         run(self.repo, "cargo", "fmt", "--all", "--", "--check")
         run(self.repo, "cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings")
         run(self.repo, "cargo", "test", "--locked")
+        # Cleanup removes the only way to create the certificate, so it must exist by then.
+        refused = subprocess.run(["just", "bootstrap-clean"], cwd=self.repo, text=True, capture_output=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("signing-provision", refused.stderr)
+        self.assertTrue((self.repo / "scripts/provision-signing.mjs").exists())
+        certificate = self.repo / "apps/menubar/signing/release.pem"
+        certificate.parent.mkdir()
+        certificate.write_text("stand-in\n")
+        self.cleanup()
+        self.assertNotIn("signing-provision", recipes(self.repo))
+        self.assertTrue(certificate.exists())
 
     def check_auto_update_controls(self) -> None:
         run(self.repo, "cargo", "build", "--locked")

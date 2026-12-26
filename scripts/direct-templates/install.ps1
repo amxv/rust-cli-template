@@ -17,8 +17,11 @@ if ($Check) {
 }
 if ($Upgrade -and $Target) {
     if (-not [IO.Path]::IsPathRooted($Target) -or -not (Test-Path $Target)) { throw 'Upgrade target must be an existing absolute path' }
-    # Override cargo-dist's chosen directory to update the current executable.
-    $env:__CLI_ENV___INSTALL_DIR = Split-Path -Parent $Target
+    # "Unmanaged" puts the command right in its current folder. cargo-dist's INSTALL_DIR settings add
+    # another bin\ to it, and win when both are set.
+    $Folder = Split-Path -Parent $Target
+    Remove-Item Env:__CLI_ENV___INSTALL_DIR, Env:CARGO_DIST_FORCE_INSTALL_DIR -ErrorAction SilentlyContinue
+    $env:__CLI_ENV___UNMANAGED_INSTALL = $Folder
 }
 $Stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $Stage | Out-Null
@@ -30,6 +33,11 @@ try {
     }
     & $Installer
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "cargo-dist installer exited $LASTEXITCODE" }
+    # Older versions of this script upgraded into bin\bin\. Remove that copy and nothing else.
+    if ($Upgrade -and $Target -and (Split-Path -Leaf $Folder) -eq 'bin') {
+        $Stray = Join-Path $Folder "bin\$Cli.exe"
+        if (Test-Path -LiteralPath $Stray -PathType Leaf) { Remove-Item -LiteralPath $Stray -Force -ErrorAction SilentlyContinue }
+    }
 } finally {
     Remove-Item $Stage -Recurse -Force -ErrorAction SilentlyContinue
     if ($Upgrade -and $WaitForPid -gt 0) {
